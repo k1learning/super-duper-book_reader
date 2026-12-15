@@ -3,6 +3,7 @@
 import React, { Suspense, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { getBrowserClient } from '../lib/supabase-ssr/browser'
+import { Wordmark } from '../components/Brand'
 
 const styles = {
   page: {
@@ -41,7 +42,7 @@ const styles = {
     padding: '11px 12px',
     borderRadius: 8,
     border: 'none',
-    background: 'var(--color-accent)',
+    background: 'var(--color-action)',
     color: '#fff',
     fontSize: 15,
     fontWeight: 600,
@@ -76,7 +77,8 @@ const styles = {
   link: {
     background: 'none',
     border: 'none',
-    color: 'var(--color-accent)',
+    color: 'var(--color-action)',
+    fontWeight: 600,
     cursor: 'pointer',
     padding: 0,
     fontSize: 14,
@@ -116,7 +118,10 @@ function GoogleIcon() {
 function LoginForm() {
   const router = useRouter()
   const params = useSearchParams()
-  const [mode, setMode] = useState('signin') // 'signin' | 'signup' | 'forgot'
+  const initialMode = ['signup', 'forgot'].includes(params.get('mode')) ? params.get('mode') : 'signin'
+  const [mode, setMode] = useState(initialMode) // 'signin' | 'signup' | 'forgot'
+  const [showPassword, setShowPassword] = useState(false)
+  const [awaitingConfirm, setAwaitingConfirm] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -132,6 +137,20 @@ function LoginForm() {
     setMode(next)
     setError('')
     setInfo('')
+    setAwaitingConfirm(false)
+  }
+
+  const resend = async () => {
+    setError('')
+    setLoading(true)
+    const { error: err } = await getBrowserClient().auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: callbackUrl() },
+    })
+    setLoading(false)
+    if (err) setError(err.message)
+    else setInfo('Sent again. Check your inbox and spam folder.')
   }
 
   const handleGoogle = async () => {
@@ -177,7 +196,8 @@ function LoginForm() {
           router.refresh()
           return
         }
-        setInfo('Check your email for a confirmation link to finish signing up.')
+        setInfo('Check your email for a link to finish signing up. If it isn’t there in a minute, look in your spam folder.')
+        setAwaitingConfirm(true)
         return
       }
       if (mode === 'forgot') {
@@ -196,13 +216,17 @@ function LoginForm() {
 
   const heading = {
     signin: ['Welcome back', 'Sign in to pick up where you left off.'],
-    signup: ['Create your account', 'Keep your PDFs, notes and progress in one place.'],
+    signup: ['Create your account', 'Free. Keep your PDFs, notes and progress in one calm place.'],
     forgot: ['Reset your password', "We'll email you a link to set a new one."],
   }[mode]
 
   return (
-    <div style={styles.page}>
-      <div style={styles.card}>
+    <div className="auth-page">
+      <div className="auth-brand">
+        <Wordmark />
+        <p>A calm, private home for the PDFs you already have.</p>
+      </div>
+      <div className="card auth-card">
         <h1 style={styles.title}>{heading[0]}</h1>
         <p style={styles.sub}>{heading[1]}</p>
 
@@ -234,16 +258,28 @@ function LoginForm() {
           {mode !== 'forgot' && (
             <>
               <label style={styles.label} htmlFor="password">Password</label>
-              <input
-                id="password"
-                type="password"
-                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                required
-                minLength={mode === 'signup' ? 8 : undefined}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                style={styles.input}
-              />
+              <div className="password-wrap">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                  required
+                  minLength={mode === 'signup' ? 8 : undefined}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  style={styles.input}
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  style={{ marginTop: -7 }}
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-pressed={showPassword}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
             </>
           )}
           <button type="submit" style={{ ...styles.primary, opacity: loading ? 0.7 : 1 }} disabled={loading}>
@@ -256,6 +292,19 @@ function LoginForm() {
                   : 'Send reset link'}
           </button>
         </form>
+
+        {awaitingConfirm && (
+          <p style={{ marginTop: 12, fontSize: 14, textAlign: 'center' }}>
+            Didn&apos;t get it?{' '}
+            <button type="button" style={styles.link} onClick={resend} disabled={loading}>Resend email</button>
+          </p>
+        )}
+
+        {mode === 'signup' && (
+          <p style={{ marginTop: 16, fontSize: 13, color: 'var(--color-text-light)', textAlign: 'center' }}>
+            Your PDFs stay on your device. Your notes and progress are private to you. We never share or publish them.
+          </p>
+        )}
 
         <div style={{ marginTop: 20, fontSize: 14, color: 'var(--color-text-light)', display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'center' }}>
           {mode === 'signin' && (

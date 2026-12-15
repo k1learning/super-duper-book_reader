@@ -54,6 +54,6 @@ export async function middleware(request) {
 export const config = {
   matcher: [
     // Everything except Next internals, static files, and the PDF worker.
-    '/((?!_next/static|_next/image|favicon.ico|pdf.worker.mjs|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mjs)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|sample/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mjs)$).*)',
   ],
 }

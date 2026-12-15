@@ -38,7 +38,7 @@ export default function ResetPasswordPage() {
         {error && <div role="alert" style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', padding: '10px 12px', borderRadius: 8, fontSize: 13, marginBottom: 16 }}>{error}</div>}
         <label htmlFor="password" style={{ display: 'block', fontSize: 13, marginBottom: 6 }}>New password</label>
         <input id="password" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--color-border)', fontSize: 15, marginBottom: 14 }} />
-        <button type="submit" disabled={loading} style={{ width: '100%', padding: '11px 12px', borderRadius: 8, border: 'none', background: 'var(--color-accent)', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>
+        <button type="submit" disabled={loading} style={{ width: '100%', padding: '11px 12px', borderRadius: 8, border: 'none', background: 'var(--color-action)', color: '#fff', fontSize: 15, fontWeight: 600, cursor: 'pointer' }}>
           {loading ? 'Saving…' : 'Save password'}
         </button>
       </form>

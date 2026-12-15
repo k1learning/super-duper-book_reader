@@ -5,7 +5,8 @@ import { requireUser } from '../lib/supabase-ssr/server';
 const BUCKET = 'book-files';
 const SIGNED_URL_TTL_SECONDS = 60 * 60 * 6; // 6 hours; PDFs are cached locally after first open.
 const PUBLIC_URL_MARKER = `/storage/v1/object/public/${BUCKET}/`;
-const ALLOWED_STATUSES = ['To Read', 'In Progress', 'Read'];
+const ALLOWED_STATUSES = ['To Read', 'In Progress', 'Read', 'Paused'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function throwIfError(error) {
   if (error) {
@@ -42,14 +43,15 @@ function mapBook(book, signedUrl) {
     fileUrl: signedUrl || '',
     totalPages: book.total_pages || 0,
     currentPage: book.current_page || 1,
-    status: book.status || 'To Read',
-    genres: book.genres || [],
+    status: book.status === 'Abandoned' ? 'Paused' : book.status || 'To Read',
     notes: Array.isArray(book.notes) ? book.notes.map(mapNote) : [],
-    rating: book.rating || 0,
-    review: book.review || '',
-    format: book.format || 'Digital',
-    saved: book.saved || false,
+    fingerprint: book.fingerprint || null,
+    fileName: book.file_name || '',
+    fileSize: book.file_size || 0,
+    // Only books added before local-first have a copy in Storage.
+    hasCloudCopy: Boolean(storagePathOf(book)),
     addedAt: book.added_at ? new Date(book.added_at).getTime() : Date.now(),
+    lastOpenedAt: book.last_opened_at ? new Date(book.last_opened_at).getTime() : null,
   };
 }
 
@@ -99,50 +101,81 @@ export async function getBook(id) {
   return book;
 }
 
-// The PDF itself is uploaded straight from the browser to Supabase Storage
-// (see app/lib/db.js) so large files don't hit the serverless request-size
-// limit. This action only records the book once the upload has succeeded.
+// Records a book whose PDF stays on the reader's device. Nothing is
+// uploaded: the fingerprint lets the same file reconnect to this row on
+// another device. The id is generated on the device so an add made offline
+// can be replayed safely.
 export async function addBook(input) {
   const { supabase, user } = await requireUser();
 
-  const title = String(input?.title || '').trim();
-  const author = String(input?.author || '').trim();
-  const coverUrl = String(input?.coverUrl || '').trim();
-  const filePath = String(input?.filePath || '');
-  const genres = Array.isArray(input?.genres)
-    ? input.genres.filter((g) => typeof g === 'string' && g.trim()).map((g) => g.trim())
-    : [];
+  const id = String(input?.id || '');
+  const title = String(input?.title || '').trim().slice(0, 300);
+  const author = String(input?.author || '').trim().slice(0, 300);
+  const fingerprint = String(input?.fingerprint || '');
+  const fileName = String(input?.fileName || '').slice(0, 300);
+  const fileSize = Math.max(0, Math.floor(Number(input?.fileSize) || 0));
+  const totalPages = Math.max(0, Math.floor(Number(input?.totalPages) || 0));
 
+  if (!UUID_RE.test(id)) throw new Error('Invalid book id');
   if (!title) throw new Error('Title is required');
-  if (!filePath.startsWith(`${user.id}/`) || filePath.includes('..')) {
-    throw new Error('Invalid file upload. Please try adding the book again.');
-  }
-  if (coverUrl && !/^https?:\/\//i.test(coverUrl)) {
-    throw new Error('Cover URL must start with http:// or https://');
-  }
+  if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new Error('Invalid file fingerprint');
+
+  // Same file already on this reader's shelf (e.g. added on another device).
+  const { data: existing, error: existingError } = await supabase
+    .from('books')
+    .select('*, notes(*)')
+    .eq('user_id', user.id)
+    .eq('fingerprint', fingerprint)
+    .maybeSingle();
+  throwIfError(existingError);
+  if (existing) return { ...mapBook(existing), duplicate: true };
 
   const { data, error } = await supabase
     .from('books')
-    .insert({
-      user_id: user.id,
-      title,
-      author: author || null,
-      cover_url: coverUrl || null,
-      file_path: filePath,
-      genres,
-      status: 'To Read',
-      added_at: new Date().toISOString(),
-    })
+    .upsert(
+      {
+        id,
+        user_id: user.id,
+        title,
+        author: author || null,
+        fingerprint,
+        file_name: fileName || null,
+        file_size: fileSize,
+        total_pages: totalPages,
+        status: 'To Read',
+        added_at: new Date().toISOString(),
+      },
+      { onConflict: 'id', ignoreDuplicates: false }
+    )
     .select('*, notes(*)')
     .single();
+  throwIfError(error);
+  return mapBook(data);
+}
 
-  if (error) {
-    // Don't leave an orphaned PDF behind if the row couldn't be saved.
-    await supabase.storage.from(BUCKET).remove([filePath]);
-    throwIfError(error);
-  }
-  const [book] = await mapBooksWithSignedUrls(supabase, [data]);
-  return book;
+export async function markBookOpened(id) {
+  const { supabase, user } = await requireUser();
+  const { error } = await supabase
+    .from('books')
+    .update({ last_opened_at: new Date().toISOString() })
+    .eq('id', id)
+    .eq('user_id', user.id);
+  throwIfError(error);
+}
+
+export async function setBookFingerprint(id, { fingerprint, fileName, fileSize }) {
+  const { supabase, user } = await requireUser();
+  if (!/^[0-9a-f]{64}$/.test(String(fingerprint || ''))) throw new Error('Invalid file fingerprint');
+  const { error } = await supabase
+    .from('books')
+    .update({
+      fingerprint,
+      file_name: String(fileName || '').slice(0, 300) || null,
+      file_size: Math.max(0, Math.floor(Number(fileSize) || 0)),
+    })
+    .eq('id', id)
+    .eq('user_id', user.id);
+  throwIfError(error);
 }
 
 export async function deleteBooks(ids) {
@@ -182,21 +215,13 @@ export async function deleteBook(id) {
 export async function updateBookDetails(id, updates) {
   const { supabase, user } = await requireUser();
   const dbUpdates = {};
-  if (updates.saved !== undefined) dbUpdates.saved = Boolean(updates.saved);
-  if (updates.author !== undefined) dbUpdates.author = String(updates.author || '');
+  if (updates.author !== undefined) dbUpdates.author = String(updates.author || '').trim().slice(0, 300) || null;
   if (updates.status !== undefined) {
     if (!ALLOWED_STATUSES.includes(updates.status)) throw new Error('Invalid status');
     dbUpdates.status = updates.status;
   }
-  if (updates.genres !== undefined) dbUpdates.genres = Array.isArray(updates.genres) ? updates.genres : [];
-  if (updates.review !== undefined) dbUpdates.review = String(updates.review || '');
-  if (updates.rating !== undefined) {
-    const rating = Number(updates.rating);
-    dbUpdates.rating = Number.isFinite(rating) ? Math.min(5, Math.max(0, Math.round(rating))) : 0;
-  }
-  if (updates.coverUrl !== undefined) dbUpdates.cover_url = updates.coverUrl || null;
   if (updates.title !== undefined) {
-    const title = String(updates.title || '').trim();
+    const title = String(updates.title || '').trim().slice(0, 300);
     if (!title) throw new Error('Title is required');
     dbUpdates.title = title;
   }
@@ -228,7 +253,7 @@ export async function updateBookProgress(id, page) {
 
   const safePage = Math.max(1, Math.floor(Number(page) || 1));
   let status = book.status;
-  if (status === 'To Read') status = 'In Progress';
+  if (status === 'To Read' || status === 'Paused' || status === 'Abandoned') status = 'In Progress';
   if (book.total_pages > 0 && safePage >= book.total_pages) status = 'Read';
 
   const { error } = await supabase
@@ -263,48 +288,14 @@ export async function updateBooksStatus(ids, status) {
   throwIfError(error);
 }
 
-export async function addBooksToCategory(ids, category) {
+// Removes every book (and, by cascade, its notes and reading sessions) for
+// the signed-in reader. Used by "Delete all my data" in Settings.
+export async function deleteAllMyData() {
   const { supabase, user } = await requireUser();
-  const name = String(category || '').trim();
-  const safeIds = cleanIds(ids);
-  if (!name || safeIds.length === 0) return;
-
-  const { data: books, error } = await supabase
+  const { data: rows, error: readError } = await supabase
     .from('books')
-    .select('id, genres')
-    .in('id', safeIds)
+    .select('id, file_path, file_url')
     .eq('user_id', user.id);
-  throwIfError(error);
-
-  const updates = (books || [])
-    .filter((book) => !(book.genres || []).includes(name))
-    .map((book) =>
-      supabase
-        .from('books')
-        .update({ genres: [...(book.genres || []), name] })
-        .eq('id', book.id)
-        .eq('user_id', user.id)
-    );
-  const results = await Promise.all(updates);
-  for (const { error: updateError } of results) throwIfError(updateError);
-}
-
-export async function getLibraryStats() {
-  const { supabase, user } = await requireUser();
-  const { data: books, error } = await supabase
-    .from('books')
-    .select('id, current_page, status, notes(id)')
-    .eq('user_id', user.id);
-  throwIfError(error);
-
-  const safeBooks = books || [];
-  return {
-    totalBooks: safeBooks.length,
-    // A book nobody has opened yet sits on page 1; don't count that as read.
-    totalPagesRead: safeBooks.reduce(
-      (sum, b) => sum + (b.status === 'To Read' ? 0 : b.current_page || 0),
-      0
-    ),
-    totalNotes: safeBooks.reduce((sum, b) => sum + ((b.notes || []).length || 0), 0),
-  };
+  throwIfError(readError);
+  await deleteBooks((rows || []).map((r) => r.id));
 }

@@ -16,7 +16,7 @@ const REQUIRED_BUCKETS = [
     allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
   },
 ]
-const REQUIRED_TABLES = ['books', 'notes', 'canvas_notes']
+const REQUIRED_TABLES = ['books', 'notes', 'reading_sessions']
 
 // Supabase supports two key formats:
 //   • Legacy JWTs:  "eyJ..." with three dot-separated parts
@@ -50,26 +50,12 @@ async function ensureBuckets() {
   const issues = []
   const admin = getSupabaseAdmin()
 
-  // Without the service-role key we can only verify existence, not create.
-  // Use the anon client to list buckets and report which are missing.
-  if (!admin) {
-    const { data, error } = await supabase.storage.listBuckets()
-    if (error) {
-      issues.push(
-        `SUPABASE_SERVICE_ROLE_KEY is missing and listing buckets via the anon key failed: ${error.message}. Set SUPABASE_SERVICE_ROLE_KEY in .env.local to allow auto-create, or create the buckets manually in the Supabase dashboard.`
-      )
-      return issues
-    }
-    const existing = new Set((data || []).map((b) => b.name))
-    for (const bucket of REQUIRED_BUCKETS) {
-      if (!existing.has(bucket.name)) {
-        issues.push(
-          `Storage bucket "${bucket.name}" is missing. Create it in the Supabase dashboard (book-files private, book-covers public) or add SUPABASE_SERVICE_ROLE_KEY to .env.local for auto-create.`
-        )
-      }
-    }
-    return issues
-  }
+  // Without the service-role key we can't check buckets: Storage hides
+  // buckets from the anon key, so listBuckets() returns [] even when they
+  // exist, which used to raise a false "bucket is missing" warning. New books
+  // aren't uploaded at all (PDFs stay on the reader's device); the buckets
+  // only serve books added before that change.
+  if (!admin) return issues
 
   const { data: buckets, error: listError } = await admin.storage.listBuckets()
   if (listError) {
