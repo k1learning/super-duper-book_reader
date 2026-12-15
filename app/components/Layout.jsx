@@ -8,7 +8,7 @@ import Header from './Header';
 import AddBookModal from './AddBookModal';
 import AudioPlayerBar from './Audio/AudioPlayerBar';
 
-const Layout = ({ children, onNavigate, activeView, globalSearchQuery, onGlobalSearchChange }) => {
+const Layout = ({ children, onNavigate, activeView, globalSearchQuery, onGlobalSearchChange, onLogout }) => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [stats, setStats] = useState({ totalBooks: 0, totalPagesRead: 0, totalNotes: 0 });
     const [online, setOnline] = useState(true);
@@ -43,7 +43,7 @@ const Layout = ({ children, onNavigate, activeView, globalSearchQuery, onGlobalS
 
     return (
         <div style={{ display: 'flex', height: '100vh', width: '100vw', overflow: 'hidden' }}>
-            <Sidebar onNavigate={onNavigate} activeView={activeView} />
+            <Sidebar onNavigate={onNavigate} activeView={activeView} onLogout={onLogout} />
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
                 <Header
                     onAddBook={() => setIsModalOpen(true)}

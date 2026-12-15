@@ -45,14 +45,13 @@ const AddBookModal = ({ onClose }) => {
 
         setLoading(true);
         try {
-            const formData = new FormData();
-            formData.append('title', title);
-            formData.append('author', author);
-            formData.append('coverUrl', coverUrl);
-            formData.append('genres', JSON.stringify(selectedGenres));
-            formData.append('file', file);
-
-            await addBook(formData);
+            await addBook({
+                title,
+                author,
+                coverUrl,
+                genres: selectedGenres,
+                file,
+            });
             if (window.onBookAdded) window.onBookAdded();
             onClose();
         } catch (error) {
