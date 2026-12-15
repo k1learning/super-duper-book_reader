@@ -1,9 +1,11 @@
 {
-  "name": "audiobook-library",
+  "name": "bookwise",
   "version": "1.0.0",
-  "description": "",
+  "description": "A calm, private home for the PDFs you already have.",
   "scripts": {
+    "postinstall": "node scripts/copy-pdf-worker.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-pdf-worker.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint"
