@@ -31,7 +31,13 @@ export default async function Home() {
     <HomeClient
       user={
         user
-          ? { id: user.id, email: user.email ?? '', avatarUrl: meta.avatar_url || meta.picture || '' }
+          ? {
+              id: user.id,
+              email: user.email ?? '',
+              // Google sign-in fills full_name/name; email sign-ups may have neither.
+              name: String(meta.full_name || meta.name || '').trim(),
+              avatarUrl: meta.avatar_url || meta.picture || '',
+            }
           : null
       }
     />

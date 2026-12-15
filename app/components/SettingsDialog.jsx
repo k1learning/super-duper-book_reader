@@ -47,7 +47,7 @@ export default function SettingsDialog({ user, onClose, onSignOut }) {
     <Dialog title="Settings" onClose={onClose}>
       <section className="settings-section">
         <h3>Account</h3>
-        <span className="meta">Signed in as {user?.email}</span>
+        <span className="meta">Signed in as {user?.name ? `${user.name} (${user.email})` : user?.email}</span>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-secondary" onClick={() => onSignOut({ removeLocalData: false })}>
             Sign out
