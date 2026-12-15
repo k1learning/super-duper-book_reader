@@ -112,7 +112,7 @@ export default function BookDetailView({ bookId, onBack, onRead, onReadAt }) {
               <div>
                 <div className="meta" style={{ marginBottom: 6 }}>
                   {book.status === 'Read'
-                    ? `Finished · ${book.totalPages} pages`
+                    ? `Finished · ${book.totalPages} ${book.totalPages === 1 ? 'page' : 'pages'}`
                     : `Page ${book.currentPage} of ${book.totalPages}${left ? ` · ${left}` : ''}`}
                 </div>
                 <div className="progress-bar" aria-label={`${pct}% read`}>

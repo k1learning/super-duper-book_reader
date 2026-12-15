@@ -23,3 +23,6 @@ npm-debug.log*
 
 # Generated from pdfjs-dist by scripts/copy-pdf-worker.mjs
 /public/pdf.worker.min.mjs
+
+# e2e failure screenshots
+/e2e/*.png

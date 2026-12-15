@@ -8,7 +8,9 @@
     "prebuild": "node scripts/copy-pdf-worker.mjs",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:e2e": "bash e2e/run-local.sh",
+    "test:smoke": "node e2e/smoke-deployed.cjs https://super-duper-book-reader.vercel.app"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +29,7 @@
   },
   "devDependencies": {
     "eslint": "^8.57.0",
-    "eslint-config-next": "^15.1.0"
+    "eslint-config-next": "^15.1.0",
+    "playwright": "^1.63.0"
   }
 }
