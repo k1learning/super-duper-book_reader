@@ -9,6 +9,8 @@
 --
 -- Existing books have no owner (user_id is null) and will be hidden from
 -- everyone until you claim them. See STEP 5 at the bottom.
+--
+-- Applied to the live project on 2026-12-15.
 -- ───────────────────────────────────────────────────────────────────────────
 
 begin;
@@ -44,6 +46,11 @@ drop policy if exists "Public write notes"  on public.notes;
 drop policy if exists "Public read cnotes"  on public.canvas_notes;
 drop policy if exists "Public write cnotes" on public.canvas_notes;
 
+-- Older setups used these names for the same open policies.
+drop policy if exists "Public Access Books"  on public.books;
+drop policy if exists "Public Access Notes"  on public.notes;
+drop policy if exists "Public Access Canvas" on public.canvas_notes;
+
 drop policy if exists "Owner manages books"        on public.books;
 drop policy if exists "Owner manages notes"        on public.notes;
 drop policy if exists "Owner manages canvas notes" on public.canvas_notes;
@@ -75,6 +82,7 @@ insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_typ
 values ('book-files', 'book-files', false, 52428800, array['application/pdf'])
 on conflict (id) do nothing;
 
+drop policy if exists "Public Access Files"      on storage.objects;
 drop policy if exists "Public read book-files"   on storage.objects;
 drop policy if exists "Public write book-files"  on storage.objects;
 drop policy if exists "Owner reads book-files"   on storage.objects;
@@ -112,7 +120,14 @@ create policy "Owner uploads book-files" on storage.objects
 
 -- Covers stay publicly readable (they're just images), but only signed-in
 -- users can upload, and only into their own folder.
+drop policy if exists "Public Access Covers"     on storage.objects;
 drop policy if exists "Public write book-covers" on storage.objects;
+drop policy if exists "Public reads book-covers" on storage.objects;
+
+create policy "Public reads book-covers" on storage.objects
+  for select to public
+  using (bucket_id = 'book-covers');
+
 drop policy if exists "Owner uploads book-covers" on storage.objects;
 drop policy if exists "Owner deletes book-covers" on storage.objects;
 
