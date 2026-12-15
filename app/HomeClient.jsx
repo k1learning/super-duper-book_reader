@@ -1,7 +1,9 @@
 'use client'
 
 import './polyfill'
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { ensureCacheBelongsTo, signOut } from './lib/db'
 import Layout from './components/Layout'
 import Library from './components/Library'
 import ReaderView from './components/Reader/ReaderView'
@@ -11,7 +13,34 @@ import CategoriesGallery from './components/CategoriesGallery'
 import ArchiveView from './components/Archive/ArchiveView'
 import SavedView from './components/SavedView'
 
-export default function HomeClient({ setupWarning = null }) {
+export default function HomeClient({ setupWarning = null, user = null }) {
+    const router = useRouter()
+    // Don't render library views until the offline cache is confirmed to
+    // belong to this user (it may hold another account's data on a shared device).
+    const [cacheReady, setCacheReady] = useState(!user)
+
+    useEffect(() => {
+        if (!user?.id) return
+        let cancelled = false
+        ensureCacheBelongsTo(user.id)
+            .catch(() => {})
+            .finally(() => {
+                if (!cancelled) setCacheReady(true)
+            })
+        return () => {
+            cancelled = true
+        }
+    }, [user?.id])
+
+    const handleLogout = async () => {
+        try {
+            await signOut()
+        } finally {
+            router.replace('/login')
+            router.refresh()
+        }
+    }
+
     const [view, setView] = useState('home')
     const [currentBookId, setCurrentBookId] = useState(null)
     const [currentCategory, setCurrentCategory] = useState(null)
@@ -60,6 +89,7 @@ export default function HomeClient({ setupWarning = null }) {
             activeView={view}
             globalSearchQuery={globalSearchQuery}
             onGlobalSearchChange={setGlobalSearchQuery}
+            onLogout={handleLogout}
         >
             {setupWarning && (
                 <div
@@ -76,13 +106,13 @@ export default function HomeClient({ setupWarning = null }) {
                     <strong>Supabase setup warning:</strong> {setupWarning}
                 </div>
             )}
-            {view === 'home' && (
+            {cacheReady && view === 'home' && (
                 <Library onOpenBook={openBook} globalSearchQuery={globalSearchQuery} />
             )}
-            {view === 'archive' && <ArchiveView onOpenBook={openBook} globalSearchQuery={globalSearchQuery} />}
-            {view === 'saved' && <SavedView onOpenBook={openBook} />}
-            {view === 'categories' && <CategoriesGallery onOpenCategory={openCategory} />}
-            {view === 'detail' && (
+            {cacheReady && view === 'archive' && <ArchiveView onOpenBook={openBook} globalSearchQuery={globalSearchQuery} />}
+            {cacheReady && view === 'saved' && <SavedView onOpenBook={openBook} />}
+            {cacheReady && view === 'categories' && <CategoriesGallery onOpenCategory={openCategory} />}
+            {cacheReady && view === 'detail' && (
                 <BookDetailView
                     bookId={currentBookId}
                     onClose={closeBook}
@@ -90,8 +120,8 @@ export default function HomeClient({ setupWarning = null }) {
                     onOpenCategory={openCategory}
                 />
             )}
-            {view === 'reader' && <ReaderView bookId={currentBookId} onClose={backToDetail} />}
-            {view === 'category' && (
+            {cacheReady && view === 'reader' && <ReaderView bookId={currentBookId} onClose={backToDetail} />}
+            {cacheReady && view === 'category' && (
                 <CategoryDetailView
                     category={currentCategory}
                     onClose={closeCategory}

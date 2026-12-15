@@ -4,7 +4,8 @@ import { getSupabaseAdmin } from './supabase-admin'
 const REQUIRED_BUCKETS = [
   {
     name: 'book-files',
-    public: true,
+    // Private: PDFs are served to their owner through short-lived signed URLs.
+    public: false,
     fileSizeLimit: 52428800,
     allowedMimeTypes: ['application/pdf'],
   },
@@ -63,7 +64,7 @@ async function ensureBuckets() {
     for (const bucket of REQUIRED_BUCKETS) {
       if (!existing.has(bucket.name)) {
         issues.push(
-          `Storage bucket "${bucket.name}" is missing. Create it manually (public) in the Supabase dashboard or add SUPABASE_SERVICE_ROLE_KEY to .env.local for auto-create.`
+          `Storage bucket "${bucket.name}" is missing. Create it in the Supabase dashboard (book-files private, book-covers public) or add SUPABASE_SERVICE_ROLE_KEY to .env.local for auto-create.`
         )
       }
     }
@@ -80,17 +81,13 @@ async function ensureBuckets() {
 
   for (const spec of REQUIRED_BUCKETS) {
     if (existing.has(spec.name)) {
-      // Bucket exists but may not be public — try to update.
+      // Never flip an existing bucket's visibility from a page load: that is a
+      // live security change and belongs in the SQL migration. Just report it.
       const current = existing.get(spec.name)
       if (current.public !== spec.public) {
-        const { error: updateError } = await admin.storage.updateBucket(spec.name, {
-          public: spec.public,
-          fileSizeLimit: spec.fileSizeLimit,
-          allowedMimeTypes: spec.allowedMimeTypes,
-        })
-        if (updateError) {
-          issues.push(`Failed to update bucket "${spec.name}": ${updateError.message}`)
-        }
+        issues.push(
+          `Storage bucket "${spec.name}" is ${current.public ? 'public' : 'private'} but should be ${spec.public ? 'public' : 'private'}. Run supabase/migrations/001_per_user_auth.sql.`
+        )
       }
       continue
     }

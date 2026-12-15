@@ -169,3 +169,11 @@ export async function getMeta(key) {
   if (!db) return null
   return (await db.get(STORES.meta, key)) ?? null
 }
+
+// ─── Full reset (sign-out / different user on this device) ─────────────────
+
+export async function clearAllCache() {
+  const db = await getCacheDB()
+  if (!db) return
+  await Promise.all(Object.values(STORES).map((store) => db.clear(store)))
+}

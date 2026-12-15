@@ -43,7 +43,10 @@ import {
   removeCachedBooks,
   removeMutation,
   setMeta,
+  getMeta,
+  clearAllCache,
 } from './cache'
+import { getBrowserClient } from './supabase-ssr/browser'
 import { v4 as uuidv4 } from 'uuid'
 
 // ─── Reads ──────────────────────────────────────────────────────────────────
@@ -110,13 +113,58 @@ export async function searchLibrary(query = '') {
 
 // ─── Add book (online-only; PDF upload cannot be queued offline) ───────────
 
-export async function addBook(formData) {
+const MAX_PDF_BYTES = 50 * 1024 * 1024
+
+// Uploads the PDF straight from the browser to the user's own folder in
+// Storage (private bucket, checked by Storage RLS), then asks the server to
+// record the book. Sending the file through a Server Action instead would hit
+// the serverless request-size limit for anything over a few MB.
+export async function addBook({ title, author, coverUrl, genres, file }) {
   if (!isOnline()) {
     throw new Error('Adding a book requires a network connection (PDF upload).')
   }
-  const book = await serverAddBook(formData)
-  if (book) await cacheBook(book)
+  if (!(file instanceof File) || file.size === 0) throw new Error('PDF file is required')
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
+  if (!isPdf) throw new Error('Only PDF files are supported.')
+  if (file.size > MAX_PDF_BYTES) throw new Error('PDFs must be 50 MB or smaller.')
+
+  const supabase = getBrowserClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+  if (!user) throw new Error('Your session has expired. Please sign in again.')
+
+  const filePath = `${user.id}/${uuidv4()}.pdf`
+  const { error: uploadError } = await supabase.storage
+    .from('book-files')
+    .upload(filePath, file, { upsert: false, contentType: 'application/pdf' })
+  if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`)
+
+  const book = await serverAddBook({ title, author, coverUrl, genres, filePath })
+  if (book) {
+    await cacheBook(book)
+    // Keep the just-uploaded file so the reader opens instantly and offline.
+    await cacheBookFile(book.id, file)
+  }
   return book
+}
+
+// ─── Session hygiene ───────────────────────────────────────────────────────
+
+// The offline cache lives in the browser, so it must never show one person's
+// library to another person who signs in on the same device.
+export async function ensureCacheBelongsTo(userId) {
+  if (!userId) return
+  const owner = await getMeta('cacheOwner')
+  if (owner && owner !== userId) {
+    await clearAllCache()
+  }
+  if (owner !== userId) await setMeta('cacheOwner', userId)
+}
+
+export async function signOut() {
+  await getBrowserClient().auth.signOut()
+  await clearAllCache()
 }
 
 // ─── Mutations: optimistic + queue on failure ──────────────────────────────

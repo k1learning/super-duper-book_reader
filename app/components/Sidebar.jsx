@@ -6,7 +6,7 @@ import { Home, Grid, BookOpen, Bookmark, Settings, LogOut, ChevronLeft, ChevronR
 const SIDEBAR_WIDTH = 88;
 const SIDEBAR_WIDTH_COLLAPSED = 56;
 
-const Sidebar = ({ onNavigate, activeView }) => {
+const Sidebar = ({ onNavigate, activeView, onLogout }) => {
     const [collapsed, setCollapsed] = useState(false);
     const width = collapsed ? SIDEBAR_WIDTH_COLLAPSED : SIDEBAR_WIDTH;
 
@@ -60,7 +60,7 @@ const Sidebar = ({ onNavigate, activeView }) => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)', marginBottom: 'var(--space-4)' }}>
                 <NavItem icon={<Settings size={22} />} label="Settings" collapsed={collapsed} />
-                <NavItem icon={<LogOut size={22} />} label="Logout" collapsed={collapsed} />
+                <NavItem icon={<LogOut size={22} />} label="Log out" onClick={onLogout} collapsed={collapsed} />
             </div>
 
             <button
