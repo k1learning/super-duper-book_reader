@@ -1,360 +1,458 @@
 'use client'
 
-import React, { useState, useEffect, useRef } from 'react';
-import { getBook, updateBookProgress, updateBookTotalPages, getBookFileBlob } from '../../lib/db';
-import { ArrowLeft, ChevronLeft, ChevronRight, FileText } from 'lucide-react';
-import NotesCanvas from './NotesCanvas';
-import { Document, Page, pdfjs } from 'react-pdf';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowLeft, ChevronLeft, ChevronRight, Maximize2, Minus, NotebookPen, Plus } from 'lucide-react'
+import { Document, Page, pdfjs } from 'react-pdf'
+import 'react-pdf/dist/esm/Page/TextLayer.css'
+import 'react-pdf/dist/esm/Page/AnnotationLayer.css'
+import { getBook, getBookFile, markBookOpened, updateBookProgress, updateBookTotalPages } from '../../lib/db'
+import { getSnapshot, putSnapshot } from '../../lib/cache'
+import { LARGE_FILE_BYTES, WORKER_SRC, formatBytes } from '../../lib/localFiles'
+import { useLibrary } from '../LibraryContext'
+import ReconnectFile from '../ReconnectFile'
+import ReaderNotes from './ReaderNotes'
+import useReadingSession from './useReadingSession'
 
-// Set PDF worker for Next.js - use the public path
 if (typeof window !== 'undefined') {
-    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.mjs';
+  pdfjs.GlobalWorkerOptions.workerSrc = WORKER_SRC
 }
 
-const DESKTOP_BREAKPOINT = 900;
+const GAP = 16
+const MAX_WIDTH = 900
+const ZOOMS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+const NOTES_PREF = 'bookwise:notesOpen'
 
-function useIsDesktop() {
-    const [isDesktop, setIsDesktop] = useState(
-        () => typeof window !== 'undefined' && window.innerWidth >= DESKTOP_BREAKPOINT
-    );
-    useEffect(() => {
-        const mql = window.matchMedia(`(min-width: ${DESKTOP_BREAKPOINT}px)`);
-        const update = () => setIsDesktop(mql.matches);
-        mql.addEventListener('change', update);
-        return () => mql.removeEventListener('change', update);
-    }, []);
-    return isDesktop;
+function isTyping(target) {
+  const tag = target?.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable
 }
 
-const ReaderView = ({ bookId, onClose }) => {
-    const [book, setBook] = useState(null);
-    const [numPages, setNumPages] = useState(null);
-    const [scale, setScale] = useState(1.0);
-    const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
-    const [pdfSource, setPdfSource] = useState(null);
-    const [pageWidth, setPageWidth] = useState(600);
-    const containerRef = useRef(null);
-    const pageRefs = useRef({});       // pageNumber → DOM node
-    const initialScrollDoneRef = useRef(false);
-    const isDesktop = useIsDesktop();
+function PasswordPrompt({ reason, onSubmit, onCancel }) {
+  const [value, setValue] = useState('')
+  return (
+    <form
+      className="reader-message"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onSubmit(value)
+      }}
+    >
+      <strong>This PDF is password protected.</strong>
+      <span className="meta">{reason === 2 ? 'That password didn’t work. Try again.' : 'Enter its password to open it. Bookwise doesn’t store it.'}</span>
+      <label htmlFor="pdf-password" className="sr-only">PDF password</label>
+      <input id="pdf-password" type="password" className="input" value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button type="button" className="btn btn-secondary" onClick={onCancel}>Back</button>
+        <button type="submit" className="btn btn-primary">Open</button>
+      </div>
+    </form>
+  )
+}
 
-    useEffect(() => {
-        loadBook();
-    }, [bookId]);
+export default function ReaderView({ bookId, initialPage, onClose }) {
+  const { books, refresh } = useLibrary()
+  const libraryBook = books.find((b) => b.id === bookId)
+  const [fallbackBook, setFallbackBook] = useState(null)
+  const book = libraryBook || fallbackBook
 
-    const loadBook = async () => {
-        const data = await getBook(bookId);
-        setBook(data);
-    };
+  const [file, setFile] = useState(null) // { blob } | 'missing' | null (loading)
+  const [numPages, setNumPages] = useState(0)
+  const [ratio, setRatio] = useState(1.414) // height / width of page 1
+  const [containerWidth, setContainerWidth] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(0)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [page, setPage] = useState(() => Math.max(1, initialPage || 1))
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [barHidden, setBarHidden] = useState(false)
+  const [snapshot, setSnapshot] = useState(null)
+  const [snapshotDone, setSnapshotDone] = useState(false)
+  const [password, setPassword] = useState(null) // { callback, reason }
+  const [loadError, setLoadError] = useState(null)
 
-    // Recompute Page width when the container resizes (window resize, drawer toggle, etc).
-    useEffect(() => {
-        if (!containerRef.current) return;
-        const recompute = () => {
-            if (!containerRef.current) return;
-            setPageWidth(Math.min(containerRef.current.offsetWidth - 40, 900));
-        };
-        recompute();
-        const ro = new ResizeObserver(recompute);
-        ro.observe(containerRef.current);
-        return () => ro.disconnect();
-    }, [pdfSource]);
+  const scrollerRef = useRef(null)
+  const startPageRef = useRef(null)
+  const positionedRef = useRef(false)
+  const lastScrollRef = useRef(0)
 
-    // Cache the PDF blob locally so the reader works offline. On first open
-    // we fetch and store; subsequent opens read from IndexedDB.
-    useEffect(() => {
-        let revoked = null;
-        let cancelled = false;
-        async function load() {
-            if (!book?.id) return;
-            const blob = await getBookFileBlob(book.id, book.fileUrl);
-            if (cancelled) return;
-            if (blob) {
-                const url = URL.createObjectURL(blob);
-                revoked = url;
-                setPdfSource(url);
-            } else if (book.fileUrl) {
-                setPdfSource(book.fileUrl);
-            } else {
-                setPdfSource(null);
-            }
-        }
-        load();
-        return () => {
-            cancelled = true;
-            if (revoked) URL.revokeObjectURL(revoked);
-        };
-    }, [book?.id, book?.fileUrl]);
+  // Book details may not be in the library yet (e.g. opened from a link).
+  useEffect(() => {
+    if (!libraryBook && bookId) getBook(bookId).then(setFallbackBook)
+  }, [bookId, libraryBook])
 
-    const onDocumentLoadSuccess = async ({ numPages: total }) => {
-        setNumPages(total);
-        if (book && book.totalPages !== total) {
-            await updateBookTotalPages(book.id, total);
-            if (book.currentPage === 1 && book.status === 'To Read') {
-                await updateBookProgress(book.id, book.currentPage);
-            }
-        }
-    };
+  // Where to open: a note's page if one was asked for, else the saved page.
+  if (book && startPageRef.current === null) {
+    startPageRef.current = Math.max(1, initialPage || book.currentPage || 1)
+  }
 
-    // Scroll an arbitrary page into view (used by prev/next + slider).
-    const scrollToPage = (page) => {
-        const target = pageRefs.current[page];
-        const scroller = containerRef.current;
-        if (!target || !scroller) return;
-        const offset = target.offsetTop - scroller.offsetTop;
-        scroller.scrollTo({ top: Math.max(0, offset - 8), behavior: 'smooth' });
-    };
+  useEffect(() => {
+    try {
+      const pref = localStorage.getItem(NOTES_PREF)
+      setNotesOpen(pref === null ? window.innerWidth >= 1280 : pref === '1')
+    } catch {
+      // ignore
+    }
+  }, [])
 
-    const changePage = (offset) => {
-        if (!book) return;
-        const next = Math.min(Math.max(1, book.currentPage + offset), numPages || 1);
-        scrollToPage(next);
-    };
+  const toggleNotes = (open) => {
+    setNotesOpen(open)
+    try {
+      if (window.innerWidth >= 1024) localStorage.setItem(NOTES_PREF, open ? '1' : '0')
+    } catch {
+      // ignore
+    }
+  }
 
-    const setPage = (page) => {
-        const p = Math.max(1, Math.min(page, numPages || 1));
-        scrollToPage(p);
-    };
+  // Load the PDF from this device (or, for older books, once from Storage).
+  const bookKey = book?.id
+  const loadFile = useCallback(async () => {
+    if (!book) return
+    setFile(null)
+    const res = await getBookFile(book)
+    setFile(res ? { blob: res.blob } : 'missing')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookKey])
 
-    // Restore the last read position once pages are mounted, then attach a
-    // scroll listener that tracks which page is most visible in the viewport.
-    useEffect(() => {
-        if (!numPages || !containerRef.current) return;
-        if (!initialScrollDoneRef.current && book?.currentPage > 1) {
-            // Wait one tick for Page nodes to mount + measure.
-            const t = setTimeout(() => {
-                scrollToPage(book.currentPage);
-                initialScrollDoneRef.current = true;
-            }, 150);
-            return () => clearTimeout(t);
-        }
-        initialScrollDoneRef.current = true;
-    }, [numPages, book?.id]);
+  useEffect(() => {
+    loadFile()
+  }, [loadFile])
 
-    // Track current page from scroll position. Throttled via rAF.
-    useEffect(() => {
-        if (!numPages) return;
-        const scroller = containerRef.current;
-        if (!scroller) return;
-        let pending = false;
-        let lastReported = book?.currentPage || 1;
-        const onScroll = () => {
-            if (pending) return;
-            pending = true;
-            requestAnimationFrame(() => {
-                pending = false;
-                const viewportTop = scroller.scrollTop;
-                const viewportMid = viewportTop + scroller.clientHeight / 3;
-                let best = lastReported;
-                for (let i = 1; i <= numPages; i++) {
-                    const node = pageRefs.current[i];
-                    if (!node) continue;
-                    const top = node.offsetTop - scroller.offsetTop;
-                    const bottom = top + node.offsetHeight;
-                    if (viewportMid >= top && viewportMid < bottom) {
-                        best = i;
-                        break;
-                    }
-                }
-                if (best !== lastReported) {
-                    lastReported = best;
-                    setBook((b) => (b && b.currentPage !== best ? { ...b, currentPage: best } : b));
-                    updateBookProgress(book.id, best);
-                }
-            });
-        };
-        scroller.addEventListener('scroll', onScroll, { passive: true });
-        return () => scroller.removeEventListener('scroll', onScroll);
-    }, [numPages, book?.id]);
+  useEffect(() => {
+    if (!bookKey) return
+    markBookOpened(bookKey)
+    getSnapshot(bookKey).then((s) => s && setSnapshot(s))
+  }, [bookKey])
 
-    if (!book) return <div style={{ padding: '20px' }}>Loading book...</div>;
+  // Track the scroller's size.
+  useEffect(() => {
+    const node = scrollerRef.current
+    if (!node) return undefined
+    const measure = () => {
+      setContainerWidth(node.clientWidth)
+      setViewportHeight(node.clientHeight)
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(node)
+    return () => ro.disconnect()
+  }, [file])
 
+  const baseWidth = Math.max(200, Math.min(containerWidth - 32, MAX_WIDTH))
+  const pageWidth = Math.round(baseWidth * zoom)
+  const pageHeight = Math.round(pageWidth * ratio)
+  const slot = pageHeight + GAP
+  const totalHeight = numPages ? numPages * slot + GAP : 0
+  const pageTop = useCallback((p) => GAP + (p - 1) * slot, [slot])
+
+  const goTo = useCallback(
+    (p, smooth = false) => {
+      const node = scrollerRef.current
+      if (!node || !numPages) return
+      const target = Math.min(Math.max(1, p), numPages)
+      node.scrollTo({ top: pageTop(target) - GAP / 2, behavior: smooth ? 'smooth' : 'auto' })
+    },
+    [numPages, pageTop]
+  )
+
+  // Jump straight to the resume page as soon as the layout is known.
+  useEffect(() => {
+    if (positionedRef.current || !numPages || !containerWidth) return
+    positionedRef.current = true
+    const start = Math.min(startPageRef.current || 1, numPages)
+    setPage(start)
+    requestAnimationFrame(() => goTo(start))
+  }, [numPages, containerWidth, goTo])
+
+  // Keep the same page in view when zoom or window size changes.
+  const pageRef = useRef(page)
+  pageRef.current = page
+  useEffect(() => {
+    if (positionedRef.current) goTo(pageRef.current)
+  }, [slot, goTo])
+
+  const onScroll = useCallback(() => {
+    const node = scrollerRef.current
+    if (!node || !slot) return
+    const top = node.scrollTop
+    setScrollTop(top)
+    const mid = top + node.clientHeight / 3
+    const p = Math.min(Math.max(1, Math.floor((mid - GAP / 2) / slot) + 1), numPages || 1)
+    setPage(p)
+    // On phones, tuck the bottom bar away while reading down; bring it back on scroll up.
+    setBarHidden(top > lastScrollRef.current + 4 && top > 80)
+    if (top < lastScrollRef.current - 4) setBarHidden(false)
+    lastScrollRef.current = top
+  }, [slot, numPages])
+
+  // Save progress a moment after the page settles, and once more on close
+  // so a quick "read a page and leave" isn't lost.
+  const savedPageRef = useRef(null)
+  useEffect(() => {
+    if (book && savedPageRef.current === null) savedPageRef.current = book.currentPage
+  }, [book])
+  useEffect(() => {
+    if (!book || !numPages || !positionedRef.current) return undefined
+    if (page === savedPageRef.current) return undefined
+    const t = setTimeout(() => {
+      savedPageRef.current = page
+      updateBookProgress(book.id, page)
+    }, 800)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, numPages])
+  useEffect(() => {
+    if (!bookKey) return undefined
+    return () => {
+      const last = pageRef.current
+      const save = positionedRef.current && last !== savedPageRef.current ? updateBookProgress(bookKey, last) : Promise.resolve()
+      // Home should show the new page and this session straight away.
+      save.finally(() => setTimeout(refresh, 300))
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bookKey])
+
+  // Keep an image of the page being read, so reopening this book shows it
+  // instantly while the PDF loads.
+  useEffect(() => {
+    if (!book || !numPages) return undefined
+    const t = setTimeout(() => {
+      const canvas = scrollerRef.current?.querySelector(`[data-page="${page}"] canvas`)
+      if (!canvas || !canvas.width) return
+      try {
+        const scale = Math.min(1, 900 / canvas.width)
+        const c = document.createElement('canvas')
+        c.width = Math.round(canvas.width * scale)
+        c.height = Math.round(canvas.height * scale)
+        c.getContext('2d').drawImage(canvas, 0, 0, c.width, c.height)
+        putSnapshot(book.id, page, c.toDataURL('image/jpeg', 0.7), c.width)
+      } catch {
+        // ignore
+      }
+    }, 2500)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, numPages, zoom])
+
+  // Keyboard paging.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+        e.preventDefault()
+        goTo(pageRef.current + 1)
+      } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+        e.preventDefault()
+        goTo(pageRef.current - 1)
+      } else if (e.key === 'Escape' && !notesOpen) {
+        onClose()
+      } else if (e.key === '+' || e.key === '=') {
+        setZoom((z) => ZOOMS.find((v) => v > z) || z)
+      } else if (e.key === '-') {
+        setZoom((z) => [...ZOOMS].reverse().find((v) => v < z) || z)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [goTo, onClose, notesOpen])
+
+  const sessionSeconds = useReadingSession(book?.id, page, Boolean(numPages))
+
+  const onDocumentLoad = async (pdf) => {
+    setLoadError(null)
+    setPassword(null)
+    try {
+      const first = await pdf.getPage(1)
+      const vp = first.getViewport({ scale: 1 })
+      if (vp.width > 0) setRatio(vp.height / vp.width)
+    } catch {
+      // keep default ratio
+    }
+    setNumPages(pdf.numPages)
+    if (book && book.totalPages !== pdf.numPages) {
+      await updateBookTotalPages(book.id, pdf.numPages)
+      refresh()
+    }
+  }
+
+  // Only pages near the viewport get a canvas; everything else is an empty
+  // slot of the right height, so long books stay light.
+  const visible = useMemo(() => {
+    if (!numPages || !slot) return []
+    const lowMemory = typeof navigator !== 'undefined' && navigator.deviceMemory && navigator.deviceMemory <= 2
+    const buffer = lowMemory ? 0 : 1
+    const first = Math.max(1, Math.floor(scrollTop / slot) + 1 - buffer)
+    const last = Math.min(numPages, Math.floor((scrollTop + (viewportHeight || 800)) / slot) + 1 + buffer)
+    const out = []
+    for (let p = first; p <= last; p++) out.push(p)
+    return out
+  }, [numPages, slot, scrollTop, viewportHeight])
+
+  const blob = file && file !== 'missing' ? file.blob : null
+  const docOptions = useMemo(() => ({ isEvalSupported: false }), [])
+
+  if (!book) {
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', backgroundColor: '#323639' }}>
-            <header
-                style={{
-                    flexShrink: 0,
-                    height: 56,
-                    backgroundColor: '#323639',
-                    color: '#e5e7eb',
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '0 var(--space-5)',
-                    justifyContent: 'space-between',
-                    borderBottom: '1px solid rgba(255,255,255,0.08)',
-                }}
-            >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                    <button
-                        type="button"
-                        onClick={onClose}
-                        style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', padding: 'var(--space-2)' }}
-                        aria-label="Back"
-                    >
-                        <ArrowLeft size={22} />
-                    </button>
-                    <span style={{ fontWeight: 600, fontSize: 'var(--text-body)' }}>{book.title}</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
-                    <span style={{ fontSize: 'var(--text-meta)', color: 'rgba(255,255,255,0.8)' }}>
-                        Page {book.currentPage} of {numPages || '—'}
-                    </span>
-                    <button
-                        type="button"
-                        className="reader-split-notes-drawer-toggle"
-                        onClick={() => setNotesDrawerOpen(true)}
-                        style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 'var(--space-2)',
-                            padding: 'var(--space-2) var(--space-3)',
-                            border: '1px solid rgba(255,255,255,0.2)',
-                            borderRadius: 'var(--radius-sm)',
-                            background: 'rgba(255,255,255,0.08)',
-                            color: 'inherit',
-                            fontSize: 'var(--text-meta)',
-                            cursor: 'pointer',
-                        }}
-                    >
-                        <FileText size={18} /> Open Notes
-                    </button>
-                </div>
-            </header>
+      <div className="reader">
+        <div className="reader-center">Opening…</div>
+      </div>
+    )
+  }
 
-            <div className="reader-split">
-                <div className="reader-split-pdf">
-                    <div className="reader-split-pdf-inner" ref={containerRef}>
-                        {pdfSource ? (
-                            <Document
-                                file={pdfSource}
-                                onLoadSuccess={onDocumentLoadSuccess}
-                                loading={<div style={{ color: 'rgba(255,255,255,0.8)' }}>Loading PDF…</div>}
-                                error={<div style={{ color: '#f87171' }}>Failed to load PDF.</div>}
-                            >
-                                <div className="reader-pdf-pages">
-                                    {Array.from({ length: numPages || 0 }, (_, i) => i + 1).map((pageNumber) => (
-                                        <div
-                                            key={pageNumber}
-                                            ref={(node) => {
-                                                if (node) pageRefs.current[pageNumber] = node;
-                                                else delete pageRefs.current[pageNumber];
-                                            }}
-                                            className="reader-pdf-page"
-                                        >
-                                            <Page
-                                                pageNumber={pageNumber}
-                                                scale={scale}
-                                                renderTextLayer
-                                                renderAnnotationLayer
-                                                width={pageWidth}
-                                            />
-                                        </div>
-                                    ))}
-                                </div>
-                            </Document>
-                        ) : (
-                            <div style={{ color: 'rgba(255,255,255,0.8)' }}>
-                                {book.fileUrl ? 'PDF not cached and you appear to be offline.' : 'No PDF file found.'}
-                            </div>
-                        )}
+  const minutes = Math.floor(sessionSeconds / 60)
+  const showSnapshot = snapshot && !snapshotDone && snapshot.page === startPageRef.current
 
-                    </div>
-                    <button
-                        type="button"
-                        onClick={() => changePage(-1)}
-                        disabled={book.currentPage <= 1}
-                        className="reader-nav-btn reader-nav-prev"
-                        aria-label="Previous page"
-                    >
-                        <ChevronLeft size={28} />
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => changePage(1)}
-                        disabled={book.currentPage >= (numPages || 1)}
-                        className="reader-nav-btn reader-nav-next"
-                        aria-label="Next page"
-                    >
-                        <ChevronRight size={28} />
-                    </button>
-                </div>
-
-                <div className="reader-split-divider" aria-hidden />
-
-                <div className="reader-split-notes">
-                    {isDesktop && <NotesCanvas bookId={book.id} />}
-                </div>
-            </div>
-
-            {/* Mobile/tablet: notes drawer (only mount canvas when drawer open to avoid double instance) */}
-            <div
-                className={`reader-notes-drawer-backdrop ${notesDrawerOpen && !isDesktop ? 'visible' : ''}`}
-                onClick={() => setNotesDrawerOpen(false)}
-                onKeyDown={(e) => e.key === 'Escape' && setNotesDrawerOpen(false)}
-                role="button"
-                tabIndex={-1}
-                aria-label="Close notes"
-            />
-            <div
-                className={`reader-notes-drawer ${notesDrawerOpen && !isDesktop ? 'open' : ''}`}
-                style={{ display: isDesktop ? 'none' : 'flex' }}
-            >
-                <div
-                    style={{
-                        flexShrink: 0,
-                        padding: 'var(--space-3) var(--space-4)',
-                        borderBottom: '1px solid var(--color-border)',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                    }}
-                >
-                    <span style={{ fontWeight: 600, fontSize: 'var(--text-body)' }}>Notes</span>
-                    <button
-                        type="button"
-                        onClick={() => setNotesDrawerOpen(false)}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 'var(--space-2)' }}
-                        aria-label="Close notes"
-                    >
-                        ✕
-                    </button>
-                </div>
-                <div style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
-                    {!isDesktop && notesDrawerOpen && <NotesCanvas bookId={book.id} />}
-                </div>
-            </div>
-
-            <div
-                style={{
-                    position: 'absolute',
-                    bottom: 'var(--space-5)',
-                    left: '50%',
-                    transform: 'translateX(-50%)',
-                    width: 'min(70%, 400px)',
-                    padding: 'var(--space-2) var(--space-4)',
-                    backgroundColor: 'rgba(50, 54, 57, 0.95)',
-                    borderRadius: 'var(--radius-md)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 'var(--space-3)',
-                }}
-            >
-                <span style={{ color: 'rgba(255,255,255,0.9)', fontSize: 'var(--text-caption)' }}>{book.currentPage}</span>
-                <input
-                    type="range"
-                    min={1}
-                    max={numPages || 1}
-                    value={book.currentPage}
-                    onChange={(e) => setPage(Number(e.target.value))}
-                    style={{ flex: 1, cursor: 'pointer' }}
-                />
-                <span style={{ color: 'rgba(255,255,255,0.9)', fontSize: 'var(--text-caption)' }}>{numPages}</span>
-            </div>
+  return (
+    <div className="reader" role="dialog" aria-label={`Reading ${book.title}`}>
+      <header className="reader-top">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Back">
+          <ArrowLeft size={22} />
+        </button>
+        <div className="reader-title">
+          <strong>{book.title}</strong>
+          <span aria-live="polite">
+            {numPages ? `Page ${page} of ${numPages}` : file === 'missing' ? 'File not on this device' : 'Opening…'}
+            {minutes >= 1 ? ` · ${minutes} min this session` : ''}
+          </span>
         </div>
-    );
-};
+        <button type="button" className="reader-btn" onClick={() => toggleNotes(!notesOpen)} aria-expanded={notesOpen}>
+          <NotebookPen size={18} aria-hidden />
+          <span className="reader-btn-label">Notes{(book.notes || []).length ? ` (${book.notes.length})` : ''}</span>
+        </button>
+      </header>
 
-export default ReaderView;
+      <div className="reader-body">
+        <div className="reader-pages" ref={scrollerRef} onScroll={onScroll} tabIndex={-1}>
+          {file === 'missing' ? (
+            <div className="reader-center">
+              <div className="reader-message">
+                <ReconnectFile book={book} onConnected={() => { refresh(); loadFile() }} dark />
+              </div>
+            </div>
+          ) : !blob ? (
+            <div className="reader-center">
+              {showSnapshot ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={snapshot.dataUrl} alt="" style={{ width: Math.min(baseWidth || snapshot.width, snapshot.width * 2), maxWidth: '100%', boxShadow: '0 2px 10px rgba(0,0,0,0.35)' }} />
+              ) : (
+                <span className="meta">Opening…</span>
+              )}
+            </div>
+          ) : (
+            <Document
+              file={blob}
+              options={docOptions}
+              onLoadSuccess={onDocumentLoad}
+              onLoadError={(err) => setLoadError(err)}
+              onPassword={(callback, reason) => setPassword({ callback, reason })}
+              loading={
+                <div className="reader-center">
+                  {showSnapshot ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={snapshot.dataUrl} alt="" style={{ width: Math.min(baseWidth, snapshot.width * 2), maxWidth: '100%', boxShadow: '0 2px 10px rgba(0,0,0,0.35)' }} />
+                  ) : (
+                    <div className="reader-message">
+                      <span>Opening your book…</span>
+                      {blob.size > LARGE_FILE_BYTES && (
+                        <span className="meta">Large book ({formatBytes(blob.size)}). The first open can take a few seconds.</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              }
+              error={
+                <div className="reader-center">
+                  <div className="reader-message">
+                    <strong>This PDF couldn&apos;t be opened.</strong>
+                    <span className="meta">
+                      {loadError?.name === 'InvalidPDFException'
+                        ? 'The file looks damaged. Try adding a fresh copy.'
+                        : 'Something went wrong reading this file.'}
+                    </span>
+                    <ReconnectFile book={{ ...book, fingerprint: null }} onConnected={() => { refresh(); loadFile() }} dark />
+                  </div>
+                </div>
+              }
+            >
+              {password ? (
+                <div className="reader-center">
+                  <PasswordPrompt
+                    reason={password.reason}
+                    onSubmit={(pw) => {
+                      const cb = password.callback
+                      setPassword(null)
+                      cb(pw)
+                    }}
+                    onCancel={onClose}
+                  />
+                </div>
+              ) : numPages > 0 ? (
+                <div className="reader-pages-inner" style={{ width: pageWidth, height: totalHeight }}>
+                  {visible.map((p) => (
+                    <div key={p} className="reader-page" data-page={p} style={{ top: pageTop(p), width: pageWidth, height: pageHeight }}>
+                      <span className="reader-page-num" aria-hidden>{p}</span>
+                      {showSnapshot && p === startPageRef.current && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img className="reader-page-snapshot" src={snapshot.dataUrl} alt="" />
+                      )}
+                      <Page
+                        pageNumber={p}
+                        width={pageWidth}
+                        renderAnnotationLayer
+                        renderTextLayer
+                        loading=""
+                        onRenderSuccess={() => p === startPageRef.current && setSnapshotDone(true)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </Document>
+          )}
+        </div>
+        <ReaderNotes
+          book={book}
+          page={page}
+          open={notesOpen}
+          onClose={() => toggleNotes(false)}
+          onGoToPage={(p) => {
+            goTo(p, true)
+            if (window.innerWidth < 1024) toggleNotes(false)
+          }}
+        />
+      </div>
 
+      {numPages > 0 && (
+        <div className={`reader-bar${barHidden ? ' hidden' : ''}`}>
+          <button type="button" className="icon-btn" onClick={() => goTo(page - 1)} disabled={page <= 1} aria-label="Previous page">
+            <ChevronLeft size={20} />
+          </button>
+          <label htmlFor="page-slider" className="sr-only">Page</label>
+          <input
+            id="page-slider"
+            type="range"
+            min={1}
+            max={numPages}
+            value={page}
+            onChange={(e) => goTo(Number(e.target.value))}
+            aria-valuetext={`Page ${page} of ${numPages}`}
+          />
+          <button type="button" className="icon-btn" onClick={() => goTo(page + 1)} disabled={page >= numPages} aria-label="Next page">
+            <ChevronRight size={20} />
+          </button>
+          <div className="reader-bar-group">
+            <button type="button" className="icon-btn" onClick={() => setZoom((z) => [...ZOOMS].reverse().find((v) => v < z) || z)} disabled={zoom <= ZOOMS[0]} aria-label="Zoom out">
+              <Minus size={18} />
+            </button>
+            <span className="reader-zoom-label reader-hide-mobile" aria-live="polite">{Math.round(zoom * 100)}%</span>
+            <button type="button" className="icon-btn" onClick={() => setZoom((z) => ZOOMS.find((v) => v > z) || z)} disabled={zoom >= ZOOMS[ZOOMS.length - 1]} aria-label="Zoom in">
+              <Plus size={18} />
+            </button>
+            <button type="button" className="icon-btn" onClick={() => setZoom(1)} disabled={zoom === 1} aria-label="Fit width" title="Fit width">
+              <Maximize2 size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

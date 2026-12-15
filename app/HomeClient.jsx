@@ -1,133 +1,150 @@
 'use client'
 
 import './polyfill'
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useState } from 'react'
+import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
 import { ensureCacheBelongsTo, signOut } from './lib/db'
-import Layout from './components/Layout'
-import Library from './components/Library'
-import ReaderView from './components/Reader/ReaderView'
+import AppShell from './components/AppShell'
+import HomeView from './components/Home'
+import Shelf from './components/Shelf'
+import NotesPage from './components/NotesPage'
 import BookDetailView from './components/BookDetailView'
-import CategoryDetailView from './components/CategoryDetailView'
-import CategoriesGallery from './components/CategoriesGallery'
-import ArchiveView from './components/Archive/ArchiveView'
-import SavedView from './components/SavedView'
+import SettingsDialog from './components/SettingsDialog'
+import { AddPdfsDialog } from './components/AddPdfs'
+import { LibraryProvider, useLibrary } from './components/LibraryContext'
+import { ToastProvider, useToast } from './components/Toast'
 
-export default function HomeClient({ setupWarning = null, user = null }) {
-    const router = useRouter()
-    // Don't render library views until the offline cache is confirmed to
-    // belong to this user (it may hold another account's data on a shared device).
-    const [cacheReady, setCacheReady] = useState(!user)
+// PDF.js is only downloaded when a book is opened, so Home loads fast.
+const ReaderView = dynamic(() => import('./components/Reader/ReaderView'), {
+  ssr: false,
+  loading: () => (
+    <div className="reader">
+      <div className="reader-center">Opening…</div>
+    </div>
+  ),
+})
 
-    useEffect(() => {
-        if (!user?.id) return
-        let cancelled = false
-        ensureCacheBelongsTo(user.id)
-            .catch(() => {})
-            .finally(() => {
-                if (!cancelled) setCacheReady(true)
-            })
-        return () => {
-            cancelled = true
-        }
-    }, [user?.id])
+const TOP_LEVEL = ['home', 'shelf', 'notes']
 
-    const handleLogout = async () => {
-        try {
-            await signOut()
-        } finally {
-            router.replace('/login')
-            router.refresh()
-        }
+// Views live in browser history, so the phone's back button and the
+// reader's back arrow return to wherever you came from.
+function useViewHistory() {
+  const [route, setRoute] = useState({ view: 'home' })
+
+  useEffect(() => {
+    const initial = window.history.state?.bookwise
+    if (initial) setRoute(initial)
+    else window.history.replaceState({ ...window.history.state, bookwise: { view: 'home' } }, '')
+    const onPop = (e) => setRoute(e.state?.bookwise || { view: 'home' })
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  const push = useCallback((next) => {
+    window.history.pushState({ bookwise: next }, '')
+    setRoute(next)
+  }, [])
+
+  const back = useCallback(() => {
+    if (window.history.state?.bookwise && window.history.length > 1) window.history.back()
+    else setRoute({ view: 'home' })
+  }, [])
+
+  return { route, push, back, replace: setRoute }
+}
+
+function App({ user }) {
+  const router = useRouter()
+  const toast = useToast()
+  const { refresh } = useLibrary()
+  const { route, push, back } = useViewHistory()
+  const [adding, setAdding] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+
+  const handleSignOut = async ({ removeLocalData = false } = {}) => {
+    try {
+      await signOut({ removeLocalData })
+    } finally {
+      router.replace('/login')
+      router.refresh()
     }
+  }
 
-    const [view, setView] = useState('home')
-    const [currentBookId, setCurrentBookId] = useState(null)
-    const [currentCategory, setCurrentCategory] = useState(null)
-    const [globalSearchQuery, setGlobalSearchQuery] = useState('')
+  const navigate = (view) => {
+    if (TOP_LEVEL.includes(view) && route.view !== view) push({ view })
+  }
+  const openDetail = (bookId) => push({ view: 'detail', bookId })
+  const read = (bookId, page) => push({ view: 'reader', bookId, page: page || null })
 
-    const openBook = (bookId) => {
-        setCurrentBookId(bookId);
-        setView('detail');
-    };
+  const onAdded = async (results) => {
+    await refresh()
+    const added = results.filter((r) => r.status === 'added').length
+    const reconnected = results.filter((r) => r.status === 'reconnected').length
+    const parts = []
+    if (added) parts.push(`${added} ${added === 1 ? 'book' : 'books'} added`)
+    if (reconnected) parts.push(`${reconnected} reconnected to your notes`)
+    if (parts.length) toast(parts.join(', '))
+  }
 
-    const startReading = () => {
-        setView('reader');
-    };
+  const shellView = route.view === 'reader' ? 'shelf' : route.view
 
-    const closeBook = () => {
-        setCurrentBookId(null);
-        setView('home');
-    };
+  return (
+    <>
+      <AppShell
+        view={shellView}
+        onNavigate={navigate}
+        onAdd={() => setAdding(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onSignOut={() => handleSignOut()}
+        user={user}
+      >
+        {route.view === 'home' && <HomeView onRead={read} onOpenDetail={openDetail} onNavigate={navigate} />}
+        {route.view === 'shelf' && <Shelf onRead={read} onOpenDetail={openDetail} onAdd={() => setAdding(true)} />}
+        {route.view === 'notes' && <NotesPage onReadAt={(bookId, page) => read(bookId, page)} />}
+        {route.view === 'detail' && (
+          <BookDetailView
+            bookId={route.bookId}
+            onBack={back}
+            onRead={() => read(route.bookId)}
+            onReadAt={(page) => read(route.bookId, page)}
+          />
+        )}
+      </AppShell>
+      {route.view === 'reader' && (
+        <ReaderView key={`${route.bookId}:${route.page || ''}`} bookId={route.bookId} initialPage={route.page} onClose={back} />
+      )}
+      {adding && <AddPdfsDialog onClose={() => setAdding(false)} onAdded={onAdded} />}
+      {settingsOpen && <SettingsDialog user={user} onClose={() => setSettingsOpen(false)} onSignOut={handleSignOut} />}
+    </>
+  )
+}
 
-    const backToDetail = () => {
-        setView('detail');
-    };
+export default function HomeClient({ user = null }) {
+  // Don't show anything until the on-device data is confirmed to belong to
+  // this account (it may hold another account's data on a shared browser).
+  const [cacheReady, setCacheReady] = useState(!user)
 
-    const openCategory = (category) => {
-        setCurrentCategory(category);
-        setView('category');
-    };
+  useEffect(() => {
+    if (!user?.id) return undefined
+    let cancelled = false
+    ensureCacheBelongsTo(user.id)
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setCacheReady(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user?.id])
 
-    const closeCategory = () => {
-        setCurrentCategory(null);
-        setView('categories');
-    };
+  if (!cacheReady) return null
 
-    // Main Navigation Handler
-    const handleNavigate = (targetView) => {
-        setView(targetView);
-        if (targetView === 'home' || targetView === 'categories' || targetView === 'archive' || targetView === 'saved') {
-            setCurrentBookId(null);
-            setCurrentCategory(null);
-        }
-    };
-
-    return (
-        <Layout
-            onNavigate={handleNavigate}
-            activeView={view}
-            globalSearchQuery={globalSearchQuery}
-            onGlobalSearchChange={setGlobalSearchQuery}
-            onLogout={handleLogout}
-        >
-            {setupWarning && (
-                <div
-                    style={{
-                        margin: '12px 24px 0',
-                        padding: '10px 12px',
-                        borderRadius: 8,
-                        background: '#fff7ed',
-                        border: '1px solid #fed7aa',
-                        color: '#9a3412',
-                        fontSize: 13,
-                    }}
-                >
-                    <strong>Supabase setup warning:</strong> {setupWarning}
-                </div>
-            )}
-            {cacheReady && view === 'home' && (
-                <Library onOpenBook={openBook} globalSearchQuery={globalSearchQuery} />
-            )}
-            {cacheReady && view === 'archive' && <ArchiveView onOpenBook={openBook} globalSearchQuery={globalSearchQuery} />}
-            {cacheReady && view === 'saved' && <SavedView onOpenBook={openBook} />}
-            {cacheReady && view === 'categories' && <CategoriesGallery onOpenCategory={openCategory} />}
-            {cacheReady && view === 'detail' && (
-                <BookDetailView
-                    bookId={currentBookId}
-                    onClose={closeBook}
-                    onRead={startReading}
-                    onOpenCategory={openCategory}
-                />
-            )}
-            {cacheReady && view === 'reader' && <ReaderView bookId={currentBookId} onClose={backToDetail} />}
-            {cacheReady && view === 'category' && (
-                <CategoryDetailView
-                    category={currentCategory}
-                    onClose={closeCategory}
-                    onOpenBook={openBook}
-                />
-            )}
-        </Layout>
-    )
+  return (
+    <ToastProvider>
+      <LibraryProvider>
+        <App user={user} />
+      </LibraryProvider>
+    </ToastProvider>
+  )
 }

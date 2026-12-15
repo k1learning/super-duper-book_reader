@@ -1,18 +1,22 @@
 import './polyfill'
 import './globals.css'
-import { AudioProvider } from './context/AudioContext'
 
 export const metadata = {
-  title: 'Audiobook Library',
-  description: 'Your personal audiobook collection',
+  title: 'Bookwise',
+  description: 'A calm, private home for the PDFs you already have. Your books stay on your device; your progress and notes follow you.',
+}
+
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#fbf7f0',
 }
 
 export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <meta charSet="UTF-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link
@@ -20,11 +24,7 @@ export default function RootLayout({ children }) {
           rel="stylesheet"
         />
       </head>
-      <body suppressHydrationWarning>
-        <AudioProvider>
-          {children}
-        </AudioProvider>
-      </body>
+      <body suppressHydrationWarning>{children}</body>
     </html>
   )
 }
