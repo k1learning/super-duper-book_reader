@@ -5,6 +5,7 @@ The app now requires sign-in. Do these steps once, in this order.
 ## 1. Run the database migration
 
 Supabase → SQL Editor → New query → paste `supabase/migrations/001_per_user_auth.sql` → Run.
+Then do the same with `supabase/migrations/002_local_first_and_reading_sessions.sql` (reading sessions, file fingerprints, "Set aside" status). Run 002 **before** deploying the app code that ships with it.
 Do this right before deploying the new code.
 
 ## 2. Set the redirect URLs

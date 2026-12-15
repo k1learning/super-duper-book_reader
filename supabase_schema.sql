@@ -14,7 +14,11 @@ create table if not exists public.books (
   author text,
   cover_url text,
   file_url text,   -- legacy public URL (older books only)
-  file_path text,  -- path in the private book-files bucket
+  file_path text,  -- legacy: path in the private book-files bucket (books added before 002)
+  fingerprint text, -- SHA-256 of the reader's local file (first + last 1 MB + size)
+  file_name text,
+  file_size bigint,
+  last_opened_at timestamptz,
   total_pages integer default 0,
   current_page integer default 1,
   status text default 'To Read',
@@ -41,10 +45,24 @@ create table if not exists public.canvas_notes (
   updated_at timestamptz default now()
 );
 
+create table if not exists public.reading_sessions (
+  id uuid primary key,
+  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,
+  book_id uuid not null references public.books(id) on delete cascade,
+  started_at timestamptz not null,
+  ended_at timestamptz not null,
+  start_page integer,
+  end_page integer,
+  pages_read integer not null default 0,
+  active_seconds integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
 -- Helpful index: most reads filter notes by book_id.
 create index if not exists notes_book_id_idx on public.notes(book_id);
 
 -- ── Per-user security, private PDF bucket ─────────────────────────────────
 -- Row Level Security, storage buckets, and policies live in the migration so
--- there is one source of truth. Run it right after this file:
+-- there is one source of truth. Run them in order right after this file:
 --   supabase/migrations/001_per_user_auth.sql
+--   supabase/migrations/002_local_first_and_reading_sessions.sql

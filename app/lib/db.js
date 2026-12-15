@@ -1,67 +1,90 @@
 'use client'
 
-// Offline-aware data layer. All components should import from this module
-// (not from `app/actions/*` directly). On every read it tries the server,
-// falls back to the IndexedDB cache when offline or when the server errors.
-// Writes update the cache optimistically and queue a server replay if the
-// network call fails.
+// Offline-aware data layer. Components import from here, never from
+// `app/actions/*` directly.
+//
+// Storage model (see hypothesis-and-vision.md): the reader's PDFs stay on
+// their device. Book details, progress, notes and reading sessions sync to
+// their account. Reads try the server and fall back to the on-device cache;
+// writes update the cache first and queue a replay if the network call fails.
 
 import {
   addBook as serverAddBook,
-  addBooksToCategory as serverAddBooksToCategory,
-  deleteBook as serverDeleteBook,
+  deleteAllMyData as serverDeleteAllMyData,
   deleteBooks as serverDeleteBooks,
   getBook as serverGetBook,
   getBooks as serverGetBooks,
-  getLibraryStats as serverGetLibraryStats,
+  markBookOpened as serverMarkBookOpened,
+  setBookFingerprint as serverSetBookFingerprint,
   updateBookDetails as serverUpdateBookDetails,
   updateBookProgress as serverUpdateBookProgress,
   updateBookTotalPages as serverUpdateBookTotalPages,
   updateBooksStatus as serverUpdateBooksStatus,
 } from '../actions/books'
-import {
-  addNote as serverAddNote,
-  deleteNote as serverDeleteNote,
-  getCanvasNotes as serverGetCanvasNotes,
-  saveCanvasNotes as serverSaveCanvasNotes,
-  updateNote as serverUpdateNote,
-} from '../actions/notes'
+import { addNote as serverAddNote, deleteNote as serverDeleteNote, updateNote as serverUpdateNote } from '../actions/notes'
+import { getSessions as serverGetSessions, saveSession as serverSaveSession } from '../actions/sessions'
 import {
   cacheBook,
-  cacheBookFile,
   cacheBooks,
-  cacheCanvasNotes,
+  cacheSession,
+  cacheSessions,
+  clearAllCache,
   enqueueMutation,
   getCachedBook,
-  getCachedBookFile,
   getCachedBooks,
-  getCachedCanvasNotes,
+  getCachedSessions,
+  getLocalFile,
+  getMeta,
   getQueuedMutations,
   isOnline,
+  listLocalFiles,
   patchCachedBook,
-  removeCachedBook,
+  putLocalFile,
+  putThumb,
   removeCachedBooks,
+  removeLocalFile,
   removeMutation,
   setMeta,
-  getMeta,
-  clearAllCache,
 } from './cache'
+import {
+  MAX_FILE_BYTES,
+  fingerprintFile,
+  formatBytes,
+  inspectPdf,
+  looksLikePdf,
+  requestPersistentStorage,
+  titleFromFileName,
+} from './localFiles'
 import { getBrowserClient } from './supabase-ssr/browser'
 import { v4 as uuidv4 } from 'uuid'
 
-// ─── Reads ──────────────────────────────────────────────────────────────────
+// ─── Books ──────────────────────────────────────────────────────────────────
+
+// Books the server knows about are the truth, but a book added offline
+// (still queued) must not disappear from the shelf on the next refresh.
+async function mergeWithPendingAdds(fresh) {
+  const queue = await getQueuedMutations()
+  const pendingIds = new Set(queue.filter((m) => m.kind === 'addBook').map((m) => m.args.id))
+  if (pendingIds.size === 0) return fresh
+  const cached = await getCachedBooks()
+  const freshIds = new Set(fresh.map((b) => b.id))
+  return [...cached.filter((b) => pendingIds.has(b.id) && !freshIds.has(b.id)), ...fresh]
+}
 
 export async function getBooks() {
   if (isOnline()) {
     try {
-      const fresh = await serverGetBooks()
+      const fresh = await mergeWithPendingAdds(await serverGetBooks())
       await cacheBooks(fresh)
       await setMeta('lastSync:books', Date.now())
       return fresh
     } catch (err) {
-      // Network or server error — fall through to cache
       // eslint-disable-next-line no-console
-      console.warn('getBooks: serving from cache', err?.message || err)
+      console.warn('getBooks: serving from this device', err?.message || err)
+      const cached = await getCachedBooks()
+      // Nothing cached and the server failed: let the screen offer a retry.
+      if (cached.length === 0 && !(await getMeta('lastSync:books'))) throw err
+      return cached
     }
   }
   return getCachedBooks()
@@ -72,315 +95,311 @@ export async function getBook(id) {
   if (isOnline()) {
     try {
       const fresh = await serverGetBook(id)
-      if (fresh) await cacheBook(fresh)
-      return fresh
+      if (fresh) {
+        await cacheBook(fresh)
+        return fresh
+      }
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.warn('getBook: serving from cache', err?.message || err)
+      console.warn('getBook: serving from this device', err?.message || err)
     }
   }
   return getCachedBook(id)
 }
 
-export async function getLibraryStats() {
-  if (isOnline()) {
-    try {
-      return await serverGetLibraryStats()
-    } catch {
-      // fallthrough
+// { [bookId]: { size, name } } for every book whose PDF is on this device.
+export async function getLocalFileIndex() {
+  return listLocalFiles()
+}
+
+// ─── Adding PDFs (they stay on this device) ────────────────────────────────
+
+// Result: { status: 'added' | 'reconnected' | 'duplicate', book }
+// Throws an Error with a reader-friendly message on a bad file.
+export async function addPdfFile(file) {
+  if (!(file instanceof Blob) || file.size === 0) throw new Error('This file is empty.')
+  if (!/\.pdf$/i.test(file.name || '') && file.type && file.type !== 'application/pdf') {
+    throw new Error('Only PDF files can be added.')
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    throw new Error(`This file is ${formatBytes(file.size)}, too big to keep in the browser.`)
+  }
+  if (!(await looksLikePdf(file))) throw new Error("This doesn't look like a PDF, or it's damaged.")
+
+  const fingerprint = await fingerprintFile(file)
+
+  // Already on the shelf (known on this device)?
+  const known = (await getCachedBooks()).find((b) => b.fingerprint === fingerprint)
+  if (known) {
+    const local = await getLocalFile(known.id)
+    if (local) return { status: 'duplicate', book: known }
+    await putLocalFile(known.id, file, { fingerprint })
+    return { status: 'reconnected', book: known }
+  }
+
+  let info = { pages: 0, title: null, author: null, thumb: null }
+  try {
+    info = await inspectPdf(file)
+  } catch {
+    throw new Error("This PDF couldn't be opened. It may be damaged.")
+  }
+
+  const draft = {
+    id: uuidv4(),
+    title: info.title || titleFromFileName(file.name),
+    author: info.author || '',
+    fingerprint,
+    fileName: file.name || '',
+    fileSize: file.size,
+    totalPages: info.pages || 0,
+  }
+
+  let book = null
+  let status = 'added'
+  try {
+    if (!isOnline()) throw new Error('offline')
+    book = await serverAddBook(draft)
+    if (book?.duplicate) status = 'reconnected' // added on another device earlier
+  } catch {
+    await enqueueMutation({ kind: 'addBook', args: draft })
+    book = {
+      id: draft.id,
+      title: draft.title,
+      author: draft.author,
+      coverUrl: '',
+      fileUrl: '',
+      totalPages: draft.totalPages,
+      currentPage: 1,
+      status: 'To Read',
+      notes: [],
+      fingerprint,
+      fileName: draft.fileName,
+      fileSize: draft.fileSize,
+      hasCloudCopy: false,
+      addedAt: Date.now(),
+      lastOpenedAt: null,
     }
   }
-  const books = await getCachedBooks()
-  return {
-    totalBooks: books.length,
-    totalPagesRead: books.reduce((sum, b) => sum + (b.currentPage || 0), 0),
-    totalNotes: books.reduce((sum, b) => sum + ((b.notes || []).length || 0), 0),
+  const { duplicate, ...clean } = book
+  await cacheBook(clean)
+  await putLocalFile(clean.id, file, { fingerprint })
+  if (info.thumb) await putThumb(clean.id, info.thumb)
+  requestPersistentStorage()
+  return { status, book: clean }
+}
+
+// Re-adding a file for a book whose PDF isn't on this device.
+// Result: { ok: true } or { ok: false, reason: 'different' } when the file
+// doesn't match (another edition, or the wrong file); pass force to accept.
+export async function reconnectFile(book, file, { force = false } = {}) {
+  if (!(await looksLikePdf(file))) throw new Error("This doesn't look like a PDF, or it's damaged.")
+  const fingerprint = await fingerprintFile(file)
+  if (book.fingerprint && book.fingerprint !== fingerprint && !force) {
+    return { ok: false, reason: 'different' }
+  }
+  await putLocalFile(book.id, file, { fingerprint })
+  if (book.fingerprint !== fingerprint) {
+    await patchCachedBook(book.id, { fingerprint, fileName: file.name, fileSize: file.size })
+    queueOrRun('setBookFingerprint', { id: book.id, fingerprint, fileName: file.name, fileSize: file.size })
+  }
+  try {
+    const info = await inspectPdf(file)
+    if (info.thumb) await putThumb(book.id, info.thumb)
+  } catch {
+    // The reader will show its own error if the file can't be opened.
+  }
+  return { ok: true }
+}
+
+// The PDF for a book, from this device. Books added before Bookwise went
+// local-first still have a copy in Storage: fetch it once and keep it here.
+export async function getBookFile(book) {
+  const local = await getLocalFile(book.id)
+  if (local?.blob) return { blob: local.blob, source: 'device' }
+  if (!book.fileUrl || !isOnline()) return null
+  try {
+    const res = await fetch(book.fileUrl)
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const blob = await res.blob()
+    const fingerprint = await fingerprintFile(blob)
+    await putLocalFile(book.id, blob, { fingerprint, name: book.fileName || `${book.title}.pdf` })
+    if (!book.fingerprint) {
+      await patchCachedBook(book.id, { fingerprint, fileSize: blob.size })
+      queueOrRun('setBookFingerprint', { id: book.id, fingerprint, fileName: book.fileName || '', fileSize: blob.size })
+    }
+    return { blob, source: 'cloud' }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('getBookFile: legacy download failed', err?.message || err)
+    return null
   }
 }
 
-export async function searchLibrary(query = '') {
-  const books = await getBooks()
-  const q = query.trim().toLowerCase()
-  if (!q) return books
-  return books.filter((book) => {
-    const inTitle = (book.title || '').toLowerCase().includes(q)
-    const inAuthor = (book.author || '').toLowerCase().includes(q)
-    const inGenres = (book.genres || []).some((g) => g.toLowerCase().includes(q))
-    const inNotes = (book.notes || []).some((n) => (n.content || '').toLowerCase().includes(q))
-    return inTitle || inAuthor || inGenres || inNotes
-  })
-}
-
-// ─── Add book (online-only; PDF upload cannot be queued offline) ───────────
-
-const MAX_PDF_BYTES = 50 * 1024 * 1024
-
-// Uploads the PDF straight from the browser to the user's own folder in
-// Storage (private bucket, checked by Storage RLS), then asks the server to
-// record the book. Sending the file through a Server Action instead would hit
-// the serverless request-size limit for anything over a few MB.
-export async function addBook({ title, author, coverUrl, genres, file }) {
-  if (!isOnline()) {
-    throw new Error('Adding a book requires a network connection (PDF upload).')
-  }
-  if (!(file instanceof File) || file.size === 0) throw new Error('PDF file is required')
-  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
-  if (!isPdf) throw new Error('Only PDF files are supported.')
-  if (file.size > MAX_PDF_BYTES) throw new Error('PDFs must be 50 MB or smaller.')
-
-  const supabase = getBrowserClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-  if (!user) throw new Error('Your session has expired. Please sign in again.')
-
-  const filePath = `${user.id}/${uuidv4()}.pdf`
-  const { error: uploadError } = await supabase.storage
-    .from('book-files')
-    .upload(filePath, file, { upsert: false, contentType: 'application/pdf' })
-  if (uploadError) throw new Error(`Upload failed: ${uploadError.message}`)
-
-  const book = await serverAddBook({ title, author, coverUrl, genres, filePath })
-  if (book) {
-    await cacheBook(book)
-    // Keep the just-uploaded file so the reader opens instantly and offline.
-    await cacheBookFile(book.id, file)
-  }
-  return book
+export async function removeLocalCopy(bookId) {
+  await removeLocalFile(bookId)
 }
 
 // ─── Session hygiene ───────────────────────────────────────────────────────
 
-// The offline cache lives in the browser, so it must never show one person's
-// library to another person who signs in on the same device.
+// The on-device data must never show one person's library to another person
+// who signs in on the same browser.
 export async function ensureCacheBelongsTo(userId) {
   if (!userId) return
   const owner = await getMeta('cacheOwner')
-  if (owner && owner !== userId) {
-    await clearAllCache()
-  }
+  if (owner && owner !== userId) await clearAllCache()
   if (owner !== userId) await setMeta('cacheOwner', userId)
 }
 
-export async function signOut() {
+// Signing out keeps the reader's PDFs on this device (so signing back in
+// doesn't mean adding every book again) unless they ask to remove them.
+export async function signOut({ removeLocalData = false } = {}) {
+  try {
+    await flushQueue()
+  } catch {
+    // ignore
+  }
   await getBrowserClient().auth.signOut()
+  if (removeLocalData) await clearAllCache()
+}
+
+export async function deleteAllMyData() {
+  await serverDeleteAllMyData()
   await clearAllCache()
 }
 
 // ─── Mutations: optimistic + queue on failure ──────────────────────────────
 
-export async function deleteBook(id) {
-  return deleteBooks([id])
+const dispatchers = {
+  addBook: (args) => serverAddBook(args),
+  deleteBooks: ({ ids }) => serverDeleteBooks(ids),
+  markBookOpened: ({ id }) => serverMarkBookOpened(id),
+  setBookFingerprint: ({ id, ...rest }) => serverSetBookFingerprint(id, rest),
+  updateBookDetails: ({ id, updates }) => serverUpdateBookDetails(id, updates),
+  updateBookProgress: ({ id, page }) => serverUpdateBookProgress(id, page),
+  updateBookTotalPages: ({ id, total }) => serverUpdateBookTotalPages(id, total),
+  updateBooksStatus: ({ ids, status }) => serverUpdateBooksStatus(ids, status),
+  addNote: ({ bookId, page, content, id }) => serverAddNote(bookId, page, content, id),
+  updateNote: ({ bookId, noteId, content }) => serverUpdateNote(bookId, noteId, content),
+  deleteNote: ({ bookId, noteId }) => serverDeleteNote(bookId, noteId),
+  saveSession: ({ session }) => serverSaveSession(session),
+}
+
+async function queueOrRun(kind, args) {
+  try {
+    if (!isOnline()) throw new Error('offline')
+    // Anything already queued must reach the server first (e.g. the book
+    // a note belongs to may itself still be queued).
+    if ((await getQueuedMutations()).length > 0) throw new Error('queue not empty')
+    return await dispatchers[kind](args)
+  } catch {
+    await enqueueMutation({ kind, args })
+    return null
+  }
 }
 
 export async function deleteBooks(ids) {
   await removeCachedBooks(ids)
-  try {
-    if (!isOnline()) throw new Error('offline')
-    await serverDeleteBooks(ids)
-  } catch {
-    await enqueueMutation({ kind: 'deleteBooks', args: { ids } })
-  }
+  await queueOrRun('deleteBooks', { ids })
+}
+
+export async function markBookOpened(id) {
+  await patchCachedBook(id, { lastOpenedAt: Date.now() })
+  await queueOrRun('markBookOpened', { id })
 }
 
 export async function updateBookDetails(id, updates) {
   const optimistic = await patchCachedBook(id, updates)
-  try {
-    if (!isOnline()) throw new Error('offline')
-    const fresh = await serverUpdateBookDetails(id, updates)
-    if (fresh) await cacheBook(fresh)
-    return fresh || optimistic
-  } catch {
-    await enqueueMutation({ kind: 'updateBookDetails', args: { id, updates } })
-    return optimistic
-  }
+  const fresh = await queueOrRun('updateBookDetails', { id, updates })
+  if (fresh) await cacheBook(fresh)
+  return fresh || optimistic
 }
 
 export async function updateBookProgress(id, page) {
   const book = await getCachedBook(id)
   const patch = { currentPage: page }
   if (book) {
-    if (book.status === 'To Read') patch.status = 'In Progress'
+    if (['To Read', 'Paused'].includes(book.status)) patch.status = 'In Progress'
     if (book.totalPages > 0 && page >= book.totalPages) patch.status = 'Read'
   }
   await patchCachedBook(id, patch)
-  try {
-    if (!isOnline()) throw new Error('offline')
-    await serverUpdateBookProgress(id, page)
-  } catch {
-    await enqueueMutation({ kind: 'updateBookProgress', args: { id, page } })
-  }
+  await queueOrRun('updateBookProgress', { id, page })
 }
 
 export async function updateBookTotalPages(id, total) {
   await patchCachedBook(id, { totalPages: total })
-  try {
-    if (!isOnline()) throw new Error('offline')
-    await serverUpdateBookTotalPages(id, total)
-  } catch {
-    await enqueueMutation({ kind: 'updateBookTotalPages', args: { id, total } })
-  }
+  await queueOrRun('updateBookTotalPages', { id, total })
 }
 
 export async function updateBooksStatus(ids, status) {
   await Promise.all(ids.map((id) => patchCachedBook(id, { status })))
-  try {
-    if (!isOnline()) throw new Error('offline')
-    await serverUpdateBooksStatus(ids, status)
-  } catch {
-    await enqueueMutation({ kind: 'updateBooksStatus', args: { ids, status } })
-  }
+  await queueOrRun('updateBooksStatus', { ids, status })
 }
 
-export async function addBooksToCategory(ids, category) {
-  for (const id of ids) {
-    const book = await getCachedBook(id)
-    if (!book) continue
-    const genres = book.genres || []
-    if (!genres.includes(category)) {
-      await patchCachedBook(id, { genres: [...genres, category] })
-    }
-  }
-  try {
-    if (!isOnline()) throw new Error('offline')
-    await serverAddBooksToCategory(ids, category)
-  } catch {
-    await enqueueMutation({ kind: 'addBooksToCategory', args: { ids, category } })
-  }
-}
-
-// ─── Notes ──────────────────────────────────────────────────────────────────
+// ─── Notes (one model: a note belongs to a book and a page) ────────────────
 
 export async function addNote(bookId, page, content) {
-  const optimisticNote = {
-    id: uuidv4(),
-    page,
-    content,
-    timestamp: Date.now(),
-  }
+  const note = { id: uuidv4(), page, content, timestamp: Date.now() }
   const book = await getCachedBook(bookId)
-  if (book) {
-    await patchCachedBook(bookId, { notes: [...(book.notes || []), optimisticNote] })
-  }
-  try {
-    if (!isOnline()) throw new Error('offline')
-    const saved = await serverAddNote(bookId, page, content)
-    if (saved && book) {
-      const cached = await getCachedBook(bookId)
-      const notes = (cached?.notes || []).map((n) => (n.id === optimisticNote.id ? saved : n))
-      await patchCachedBook(bookId, { notes })
-    }
-    return saved || optimisticNote
-  } catch {
-    await enqueueMutation({
-      kind: 'addNote',
-      args: { bookId, page, content, optimisticId: optimisticNote.id },
-    })
-    return optimisticNote
-  }
+  if (book) await patchCachedBook(bookId, { notes: [...(book.notes || []), note] })
+  await queueOrRun('addNote', { bookId, page, content, id: note.id })
+  return note
 }
 
 export async function updateNote(bookId, noteId, content) {
   const book = await getCachedBook(bookId)
   if (book) {
-    const notes = (book.notes || []).map((n) =>
-      n.id === noteId ? { ...n, content, timestamp: Date.now() } : n
-    )
+    const notes = (book.notes || []).map((n) => (n.id === noteId ? { ...n, content, timestamp: Date.now() } : n))
     await patchCachedBook(bookId, { notes })
   }
-  try {
-    if (!isOnline()) throw new Error('offline')
-    return await serverUpdateNote(bookId, noteId, content)
-  } catch {
-    await enqueueMutation({ kind: 'updateNote', args: { bookId, noteId, content } })
-    return null
-  }
+  await queueOrRun('updateNote', { bookId, noteId, content })
 }
 
 export async function deleteNote(bookId, noteId) {
   const book = await getCachedBook(bookId)
-  if (book) {
-    const notes = (book.notes || []).filter((n) => n.id !== noteId)
-    await patchCachedBook(bookId, { notes })
-  }
+  if (book) await patchCachedBook(bookId, { notes: (book.notes || []).filter((n) => n.id !== noteId) })
+  await queueOrRun('deleteNote', { bookId, noteId })
+}
+
+// ─── Reading sessions ──────────────────────────────────────────────────────
+
+const SESSION_WINDOW_DAYS = 35
+
+export async function saveSession(session) {
+  await cacheSession({ ...session, pending: true })
   try {
     if (!isOnline()) throw new Error('offline')
-    await serverDeleteNote(bookId, noteId)
+    if ((await getQueuedMutations()).length > 0) throw new Error('queue not empty')
+    await serverSaveSession(session)
+    await cacheSession({ ...session, pending: false })
   } catch {
-    await enqueueMutation({ kind: 'deleteNote', args: { bookId, noteId } })
+    // Collapse repeated saves of the same session into one queued write.
+    const queue = await getQueuedMutations()
+    for (const m of queue) {
+      if (m.kind === 'saveSession' && m.args.session.id === session.id) await removeMutation(m.id)
+    }
+    await enqueueMutation({ kind: 'saveSession', args: { session } })
   }
 }
 
-// ─── Canvas notes ──────────────────────────────────────────────────────────
-
-export async function getCanvasNotes(bookId) {
+// Sessions from roughly the last month, newest first.
+export async function getRecentSessions() {
+  const since = Date.now() - SESSION_WINDOW_DAYS * 24 * 60 * 60 * 1000
   if (isOnline()) {
     try {
-      const fresh = await serverGetCanvasNotes(bookId)
-      if (fresh) await cacheCanvasNotes(bookId, fresh)
-      return fresh
-    } catch {
-      // fall through
+      const fresh = await serverGetSessions(since)
+      await cacheSessions(fresh, since)
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn('getRecentSessions: serving from this device', err?.message || err)
     }
   }
-  const cached = await getCachedCanvasNotes(bookId)
-  if (!cached) return null
-  return { text: cached.text, strokes: cached.strokes, updatedAt: cached.updatedAt }
+  const all = await getCachedSessions()
+  return all.filter((s) => s.startedAt >= since).sort((a, b) => b.startedAt - a.startedAt)
 }
 
-export async function saveCanvasNotes(bookId, data) {
-  const payload = {
-    text: data.text ?? '',
-    strokes: data.strokes ?? [],
-    updatedAt: Date.now(),
-  }
-  await cacheCanvasNotes(bookId, payload)
-  try {
-    if (!isOnline()) throw new Error('offline')
-    return await serverSaveCanvasNotes(bookId, payload)
-  } catch {
-    await enqueueMutation({ kind: 'saveCanvasNotes', args: { bookId, data: payload } })
-    return payload
-  }
-}
+// ─── Sync: replay queued writes ────────────────────────────────────────────
 
-// ─── PDF blob caching ──────────────────────────────────────────────────────
-
-// Returns a Blob for the book's PDF. Caches it on first fetch so the
-// reader works offline.
-export async function getBookFileBlob(bookId, fileUrl) {
-  const cached = await getCachedBookFile(bookId)
-  if (cached) return cached
-  if (!fileUrl) return null
-  if (!isOnline()) return null
-  try {
-    const res = await fetch(fileUrl)
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const blob = await res.blob()
-    await cacheBookFile(bookId, blob)
-    return blob
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.warn('getBookFileBlob failed', err?.message || err)
-    return null
-  }
-}
-
-// ─── Sync: replay queued mutations ─────────────────────────────────────────
-
-const dispatchers = {
-  deleteBooks: ({ ids }) => serverDeleteBooks(ids),
-  updateBookDetails: ({ id, updates }) => serverUpdateBookDetails(id, updates),
-  updateBookProgress: ({ id, page }) => serverUpdateBookProgress(id, page),
-  updateBookTotalPages: ({ id, total }) => serverUpdateBookTotalPages(id, total),
-  updateBooksStatus: ({ ids, status }) => serverUpdateBooksStatus(ids, status),
-  addBooksToCategory: ({ ids, category }) => serverAddBooksToCategory(ids, category),
-  addNote: ({ bookId, page, content }) => serverAddNote(bookId, page, content),
-  updateNote: ({ bookId, noteId, content }) => serverUpdateNote(bookId, noteId, content),
-  deleteNote: ({ bookId, noteId }) => serverDeleteNote(bookId, noteId),
-  saveCanvasNotes: ({ bookId, data }) => serverSaveCanvasNotes(bookId, data),
-}
-
+const STALE_MUTATION_MS = 14 * 24 * 60 * 60 * 1000
 let flushing = false
 
 export async function flushQueue() {
@@ -399,11 +418,14 @@ export async function flushQueue() {
       try {
         await dispatch(m.args)
         await removeMutation(m.id)
+        if (m.kind === 'saveSession') await cacheSession({ ...m.args.session, pending: false })
         processed++
       } catch (err) {
         failed++
         // eslint-disable-next-line no-console
         console.warn(`flushQueue: ${m.kind} failed, will retry later`, err?.message || err)
+        // A write the server keeps rejecting for two weeks will never succeed.
+        if (Date.now() - (m.queuedAt || 0) > STALE_MUTATION_MS) await removeMutation(m.id)
       }
     }
     if (processed > 0) await setMeta('lastSync:queue', Date.now())
@@ -423,7 +445,8 @@ export function startSyncListener(onSync) {
     if (onSync) onSync(result)
   }
   window.addEventListener('online', handler)
-  // Best-effort initial flush
+  // Retry now and then in case the first attempt hit a hiccup.
+  window.setInterval(handler, 60 * 1000)
   if (isOnline()) handler()
 }
 

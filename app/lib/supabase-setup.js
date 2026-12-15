@@ -16,7 +16,7 @@ const REQUIRED_BUCKETS = [
     allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
   },
 ]
-const REQUIRED_TABLES = ['books', 'notes', 'canvas_notes']
+const REQUIRED_TABLES = ['books', 'notes', 'reading_sessions']
 
 // Supabase supports two key formats:
 //   • Legacy JWTs:  "eyJ..." with three dot-separated parts

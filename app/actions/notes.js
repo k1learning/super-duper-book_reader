@@ -45,15 +45,21 @@ async function requireOwnedBook(bookId) {
 
 // ─── Text Notes ────────────────────────────────────────────────────────────
 
-export async function addNote(bookId, page, content) {
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// `id` is generated on the device, so a note written offline and replayed
+// later is saved once, not twice.
+export async function addNote(bookId, page, content, id = null) {
     const { supabase } = await requireOwnedBook(bookId);
+    const row = {
+        book_id: bookId,
+        page: Math.max(1, Math.floor(Number(page) || 1)),
+        content: cleanContent(content),
+    };
+    if (id && UUID_RE.test(String(id))) row.id = id;
     const { data, error } = await supabase
         .from('notes')
-        .insert({
-            book_id: bookId,
-            page: Math.max(1, Math.floor(Number(page) || 1)),
-            content: cleanContent(content),
-        })
+        .upsert(row)
         .select()
         .single();
     throwIfError(error);
@@ -81,40 +87,4 @@ export async function deleteNote(bookId, noteId) {
         .eq('id', noteId)
         .eq('book_id', bookId);
     throwIfError(error);
-}
-
-// ─── Canvas Notes ──────────────────────────────────────────────────────────
-
-export async function getCanvasNotes(bookId) {
-    const { supabase } = await requireOwnedBook(bookId);
-    const { data, error } = await supabase
-        .from('canvas_notes')
-        .select('*')
-        .eq('book_id', bookId)
-        .maybeSingle();
-    throwIfError(error);
-    if (!data) return null;
-
-    return {
-        text: data.text || '',
-        strokes: data.strokes || [],
-        updatedAt: new Date(data.updated_at).getTime(),
-    };
-}
-
-export async function saveCanvasNotes(bookId, data) {
-    const { supabase } = await requireOwnedBook(bookId);
-    const payload = {
-        book_id: bookId,
-        text: cleanContent(data?.text ?? ''),
-        strokes: Array.isArray(data?.strokes) ? data.strokes : [],
-        updated_at: new Date().toISOString(),
-    };
-
-    const { error } = await supabase
-        .from('canvas_notes')
-        .upsert(payload);
-    throwIfError(error);
-
-    return { text: payload.text, strokes: payload.strokes, updatedAt: Date.now() };
 }
