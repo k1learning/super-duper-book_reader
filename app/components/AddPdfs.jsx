@@ -1,122 +1,310 @@
 'use client'
 
-import React, { useCallback, useRef, useState } from 'react'
-import { Check, FolderOpen, Upload } from 'lucide-react'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { AlertCircle, Check, ChevronDown, ChevronUp, FolderOpen, Loader2, Upload, X } from 'lucide-react'
 import { addPdfFile } from '../lib/db'
 import { LARGE_FILE_BYTES, formatBytes } from '../lib/localFiles'
+import { useLibrary } from './LibraryContext'
 import Dialog from './Dialog'
 
 const SAMPLE_URL = '/sample/reading-with-bookwise.pdf'
 const SAMPLE_NAME = 'Reading with Bookwise (sample).pdf'
+// Two at a time: reading and rendering a cover is CPU-bound, and more than
+// two at once makes an older laptop stutter without finishing sooner.
+const CONCURRENCY = 2
 
 function isPdfFile(f) {
   return /\.pdf$/i.test(f.name || '') || f.type === 'application/pdf'
 }
 
-// Adds PDFs one by one and reports progress for each. Files never leave
-// the device: see addPdfFile in lib/db.js.
-export function useAddPdfs({ onDone } = {}) {
-  const [items, setItems] = useState([])
-  const [busy, setBusy] = useState(false)
+const DONE_STATES = ['added', 'reconnected', 'duplicate', 'error']
+
+// ─── Import manager ─────────────────────────────────────────────────────────
+// One import queue for the whole app. Progress shows in the drop zone that
+// started it *and* in a floating card that stays on screen whatever page the
+// reader is on, so "did anything happen?" never has to be asked.
+
+const ImportContext = createContext(null)
+
+export function ImportProvider({ onOpenBook, onShowShelf, children }) {
+  const { refresh } = useLibrary()
+  const [jobs, setJobs] = useState([])
+  const [panelOpen, setPanelOpen] = useState(false)
+  const queueRef = useRef([])
+  const activeRef = useRef(0)
+  const refreshTimer = useRef(null)
+  const batchRef = useRef({ single: false })
+
+  const update = (key, patch) => setJobs((list) => list.map((j) => (j.key === key ? { ...j, ...patch } : j)))
+
+  // Refresh the shelf as books land, but not more than about once a second.
+  const refreshSoon = useCallback(() => {
+    clearTimeout(refreshTimer.current)
+    refreshTimer.current = setTimeout(refresh, 600)
+  }, [refresh])
+
+  const pump = useCallback(() => {
+    while (activeRef.current < CONCURRENCY && queueRef.current.length) {
+      const { key, file } = queueRef.current.shift()
+      activeRef.current++
+      update(key, { state: 'working', startedAt: Date.now() })
+      addPdfFile(file)
+        .then((result) => {
+          update(key, { state: result.status, bookId: result.book.id, title: result.book.title })
+          if (result.status !== 'duplicate') refreshSoon()
+        })
+        .catch((err) => update(key, { state: 'error', message: err.message || 'Could not add this file.' }))
+        .finally(() => {
+          activeRef.current--
+          pump()
+        })
+    }
+  }, [refreshSoon])
 
   const addFiles = useCallback(
-    async (fileList) => {
-      const files = Array.from(fileList || []).filter(isPdfFile)
-      const skipped = Array.from(fileList || []).length - files.length
-      if (files.length === 0) {
-        setItems([{ key: 'none', name: skipped ? 'Only PDF files can be added.' : 'No files chosen.', state: 'error' }])
-        return []
+    (fileList, { single = false } = {}) => {
+      const all = Array.from(fileList || [])
+      const files = all.filter(isPdfFile)
+      const skipped = all.length - files.length
+      const stamp = Date.now()
+      const newJobs = files.map((f, i) => ({ key: `${stamp}-${i}`, name: f.name, size: f.size, state: 'waiting' }))
+      if (skipped > 0 && files.length === 0) {
+        newJobs.push({ key: `${stamp}-skip`, name: all.length === 1 ? all[0].name : `${skipped} files`, state: 'error', message: 'Only PDF files can be added.' })
       }
-      setBusy(true)
-      const start = files.map((f, i) => ({
-        key: `${Date.now()}-${i}`,
-        name: f.name,
-        size: f.size,
-        state: 'waiting',
-      }))
-      setItems(start)
-      const results = []
-      for (let i = 0; i < files.length; i++) {
-        setItems((list) => list.map((it, j) => (j === i ? { ...it, state: 'working' } : it)))
-        try {
-          const result = await addPdfFile(files[i])
-          results.push(result)
-          setItems((list) => list.map((it, j) => (j === i ? { ...it, state: result.status, bookId: result.book.id } : it)))
-        } catch (err) {
-          setItems((list) => list.map((it, j) => (j === i ? { ...it, state: 'error', message: err.message } : it)))
-        }
-      }
-      setBusy(false)
-      if (results.length) onDone?.(results)
-      return results
+      if (!newJobs.length) return
+      // A finished batch is cleared when a new one starts.
+      setJobs((list) => [...(list.every((j) => DONE_STATES.includes(j.state)) ? [] : list), ...newJobs])
+      batchRef.current = { single: single || files.length === 1 }
+      setPanelOpen(files.length <= 8)
+      files.forEach((file, i) => queueRef.current.push({ key: newJobs[i].key, file }))
+      pump()
     },
-    [onDone]
+    [pump]
   )
 
   const addSample = useCallback(async () => {
-    setBusy(true)
+    const key = `sample-${Date.now()}`
+    setJobs([{ key, name: 'Sample book', state: 'working' }])
     try {
       const res = await fetch(SAMPLE_URL)
       if (!res.ok) throw new Error('Could not load the sample book.')
       const blob = await res.blob()
-      const file = new File([blob], SAMPLE_NAME, { type: 'application/pdf' })
-      setBusy(false)
-      return addFiles([file])
+      setJobs([])
+      addFiles([new File([blob], SAMPLE_NAME, { type: 'application/pdf' })], { single: true })
     } catch (err) {
-      setBusy(false)
-      setItems([{ key: 'sample', name: 'Sample book', state: 'error', message: err.message }])
-      return []
+      update(key, { state: 'error', message: err.message })
     }
   }, [addFiles])
 
-  return { items, busy, addFiles, addSample, reset: () => setItems([]) }
-}
+  const total = jobs.length
+  const finished = jobs.filter((j) => DONE_STATES.includes(j.state)).length
+  const busy = total > 0 && finished < total
+  const summary = useMemo(() => {
+    const count = (s) => jobs.filter((j) => j.state === s).length
+    return { added: count('added'), reconnected: count('reconnected'), duplicate: count('duplicate'), failed: count('error') }
+  }, [jobs])
 
-const STATE_TEXT = {
-  waiting: 'Waiting…',
-  working: 'Adding…',
-  added: 'Added',
-  reconnected: 'Reconnected to your notes',
-  duplicate: 'Already on your shelf',
-}
+  // One book added on its own (or the sample): open it straight away.
+  const wasBusy = useRef(false)
+  useEffect(() => {
+    if (busy) {
+      wasBusy.current = true
+      return
+    }
+    if (!wasBusy.current) return
+    wasBusy.current = false
+    clearTimeout(refreshTimer.current)
+    refresh()
+    const ok = jobs.filter((j) => j.state === 'added' || j.state === 'reconnected')
+    if (batchRef.current.single && ok.length === 1 && summary.failed === 0) {
+      onOpenBook?.(ok[0].bookId)
+      setJobs([])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy])
 
-export function AddList({ items }) {
-  if (!items.length) return null
+  const value = useMemo(
+    () => ({ jobs, total, finished, busy, summary, addFiles, addSample, clear: () => setJobs([]), panelOpen, setPanelOpen }),
+    [jobs, total, finished, busy, summary, addFiles, addSample, panelOpen]
+  )
+
   return (
-    <ul className="add-list" aria-live="polite">
-      {items.map((it) => (
-        <li key={it.key} className="add-item">
-          <span className="add-item-name" title={it.name}>
-            {it.name}
-            {it.size > LARGE_FILE_BYTES && it.state === 'working' && (
-              <span className="caption"> · Large book ({formatBytes(it.size)}), this can take a few seconds</span>
-            )}
-          </span>
-          {it.state === 'error' ? (
-            <span className="err">{it.message || 'Could not add this file.'}</span>
-          ) : (
-            <span className={['added', 'reconnected', 'duplicate'].includes(it.state) ? 'ok' : 'caption'}>
-              {['added', 'reconnected'].includes(it.state) && <Check size={14} style={{ verticalAlign: -2, marginRight: 4 }} />}
-              {STATE_TEXT[it.state]}
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
+    <ImportContext.Provider value={value}>
+      {children}
+      <ImportPanel onShowShelf={onShowShelf} />
+      <WindowDropTarget />
+    </ImportContext.Provider>
   )
 }
 
-// Drag-and-drop area with a file picker and (where the browser allows) a
-// folder picker, for "drag in your lost PDFs".
-export function DropZone({ onFiles, busy, children, compact = false }) {
+export function useImport() {
+  return useContext(ImportContext)
+}
+
+// ─── Pieces ─────────────────────────────────────────────────────────────────
+
+function JobRow({ job }) {
+  const icon =
+    job.state === 'error' ? (
+      <AlertCircle size={16} className="job-icon err" aria-hidden />
+    ) : job.state === 'working' ? (
+      <Loader2 size={16} className="job-icon spin" aria-hidden />
+    ) : DONE_STATES.includes(job.state) ? (
+      <Check size={16} className="job-icon ok" aria-hidden />
+    ) : (
+      <span className="job-icon dot" aria-hidden />
+    )
+  const label = {
+    waiting: 'Waiting',
+    working: job.size > LARGE_FILE_BYTES ? `Reading ${formatBytes(job.size)}…` : 'Adding…',
+    added: 'Added',
+    reconnected: 'Reconnected to your notes',
+    duplicate: 'Already on your shelf',
+    error: job.message || 'Could not add this file',
+  }[job.state]
+  return (
+    <li className={`job-row ${job.state}`}>
+      {icon}
+      <span className="job-name" title={job.name}>{job.title || job.name.replace(/\.pdf$/i, '')}</span>
+      <span className="job-state">{label}</span>
+    </li>
+  )
+}
+
+function ProgressBar({ value, max }) {
+  return (
+    <div className="import-bar" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}>
+      <div style={{ width: `${max ? Math.max(4, (value / max) * 100) : 0}%` }} />
+    </div>
+  )
+}
+
+function doneHeadline({ added, reconnected, duplicate, failed }) {
+  const parts = []
+  if (added) parts.push(`${added} ${added === 1 ? 'book' : 'books'} added`)
+  if (reconnected) parts.push(`${reconnected} reconnected`)
+  if (duplicate) parts.push(`${duplicate} already on your shelf`)
+  if (failed) parts.push(`${failed} couldn't be added`)
+  return parts.join(' · ') || 'Done'
+}
+
+// Floating card, bottom of the screen: live count, bar, and the file list.
+function ImportPanel({ onShowShelf }) {
+  const imp = useImport()
+  if (!imp || imp.total === 0) return null
+  const { jobs, total, finished, busy, summary, panelOpen, setPanelOpen, clear } = imp
+  const current = jobs.find((j) => j.state === 'working')
+  return (
+    <section className={`import-panel${busy ? ' busy' : ' done'}`} aria-label="Adding books" aria-live="polite">
+      <div className="import-panel-head">
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <strong>{busy ? `Adding books · ${finished} of ${total}` : doneHeadline(summary)}</strong>
+          <div className="caption import-current">
+            {busy
+              ? current
+                ? current.name
+                : 'Starting…'
+              : summary.failed
+                ? 'See the list for what went wrong.'
+                : 'They’re on your shelf, stored only on this device.'}
+          </div>
+        </div>
+        <button type="button" className="icon-btn" onClick={() => setPanelOpen(!panelOpen)} aria-expanded={panelOpen} aria-label={panelOpen ? 'Hide file list' : 'Show file list'}>
+          {panelOpen ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
+        </button>
+        {!busy && (
+          <button type="button" className="icon-btn" onClick={clear} aria-label="Close">
+            <X size={18} />
+          </button>
+        )}
+      </div>
+      <ProgressBar value={finished} max={total} />
+      {panelOpen && (
+        <ul className="job-list">
+          {jobs.map((j) => <JobRow key={j.key} job={j} />)}
+        </ul>
+      )}
+      {!busy && summary.added + summary.reconnected > 0 && (
+        <div className="import-panel-actions">
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              clear()
+              onShowShelf?.()
+            }}
+          >
+            View your shelf
+          </button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+// Drag PDFs anywhere onto the window.
+function WindowDropTarget() {
+  const imp = useImport()
+  const [over, setOver] = useState(false)
+  const depth = useRef(0)
+  useEffect(() => {
+    const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files')
+    const enter = (e) => {
+      if (!hasFiles(e)) return
+      depth.current++
+      setOver(true)
+    }
+    const leave = () => {
+      depth.current = Math.max(0, depth.current - 1)
+      if (depth.current === 0) setOver(false)
+    }
+    const overFn = (e) => hasFiles(e) && e.preventDefault()
+    const drop = (e) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth.current = 0
+      setOver(false)
+      // A drop zone on the page handles its own drop.
+      if (e.defaultPrevented && e.target.closest?.('.dropzone')) return
+      imp?.addFiles(e.dataTransfer.files)
+    }
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('dragover', overFn)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('dragover', overFn)
+      window.removeEventListener('drop', drop)
+    }
+  }, [imp])
+  if (!over) return null
+  return (
+    <div className="window-drop" aria-hidden>
+      <div>
+        <Upload size={36} />
+        <strong>Drop to add to your shelf</strong>
+        <span>PDFs stay on this device</span>
+      </div>
+    </div>
+  )
+}
+
+// Drop zone. While an import runs it turns into the progress view itself,
+// right where the reader's eyes already are.
+export function DropZone({ compact = false, showSample = false }) {
+  const imp = useImport()
   const [dragging, setDragging] = useState(false)
   const fileRef = useRef(null)
   const folderRef = useRef(null)
   const depth = useRef(0)
+  const { busy, total, finished, jobs, addFiles, addSample } = imp
+  const current = jobs.find((j) => j.state === 'working')
 
   return (
     <div
-      className={`dropzone${dragging ? ' dragging' : ''}`}
+      className={`dropzone${dragging ? ' dragging' : ''}${busy ? ' importing' : ''}`}
       onDragEnter={(e) => {
         e.preventDefault()
         depth.current++
@@ -129,23 +317,42 @@ export function DropZone({ onFiles, busy, children, compact = false }) {
       }}
       onDrop={(e) => {
         e.preventDefault()
+        e.stopPropagation()
         depth.current = 0
         setDragging(false)
-        if (!busy) onFiles(e.dataTransfer.files)
+        addFiles(e.dataTransfer.files)
       }}
     >
-      <Upload size={compact ? 24 : 32} color="var(--color-action)" aria-hidden />
-      <strong style={{ fontSize: compact ? '1rem' : '1.125rem' }}>Drop your PDFs here</strong>
-      <span className="meta">They stay on this device. Only your notes and progress sync to your account.</span>
-      <div className="dropzone-actions">
-        <button type="button" className="btn btn-primary" onClick={() => fileRef.current?.click()} disabled={busy}>
-          Choose PDFs
-        </button>
-        <button type="button" className="btn btn-secondary" onClick={() => folderRef.current?.click()} disabled={busy}>
-          <FolderOpen size={18} aria-hidden /> Add a folder
-        </button>
-        {children}
-      </div>
+      {busy ? (
+        <div className="dropzone-progress" role="status">
+          <Loader2 size={compact ? 24 : 32} className="spin" color="var(--color-action)" aria-hidden />
+          <strong style={{ fontSize: compact ? '1rem' : '1.125rem' }}>
+            {total === 1 ? 'Adding your book…' : `Adding ${Math.min(finished + 1, total)} of ${total} books…`}
+          </strong>
+          <ProgressBar value={finished} max={total} />
+          <span className="meta import-current">{current ? current.name : 'Starting…'}</span>
+          <span className="caption">Books appear on your shelf as each one finishes. You can keep using Bookwise.</span>
+        </div>
+      ) : (
+        <>
+          <Upload size={compact ? 24 : 32} color="var(--color-action)" aria-hidden />
+          <strong style={{ fontSize: compact ? '1rem' : '1.125rem' }}>Drop your PDFs here</strong>
+          <span className="meta">They stay on this device. Only your notes and progress sync to your account.</span>
+          <div className="dropzone-actions">
+            <button type="button" className="btn btn-primary" onClick={() => fileRef.current?.click()}>
+              Choose PDFs
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => folderRef.current?.click()}>
+              <FolderOpen size={18} aria-hidden /> Add a folder
+            </button>
+            {showSample && (
+              <button type="button" className="btn btn-ghost" onClick={addSample}>
+                Try a sample book
+              </button>
+            )}
+          </div>
+        </>
+      )}
       <input
         ref={fileRef}
         type="file"
@@ -153,20 +360,19 @@ export function DropZone({ onFiles, busy, children, compact = false }) {
         multiple
         hidden
         onChange={(e) => {
-          onFiles(e.target.files)
+          addFiles(e.target.files)
           e.target.value = ''
         }}
       />
       <input
         ref={folderRef}
         type="file"
-        // Folder picking: supported by Chrome, Edge, Firefox and Safari on desktop.
         webkitdirectory=""
         directory=""
         multiple
         hidden
         onChange={(e) => {
-          onFiles(e.target.files)
+          addFiles(e.target.files)
           e.target.value = ''
         }}
       />
@@ -174,22 +380,20 @@ export function DropZone({ onFiles, busy, children, compact = false }) {
   )
 }
 
-export function AddPdfsDialog({ onClose, onAdded }) {
-  const { items, busy, addFiles } = useAddPdfs({ onDone: onAdded })
-  const done = items.length > 0 && !busy
+// "Add PDFs" button: pick files, then the dialog gets out of the way and the
+// floating progress card takes over.
+export function AddPdfsDialog({ onClose }) {
+  const imp = useImport()
+  const startedWith = useRef(imp.total)
+  useEffect(() => {
+    if (imp.total > startedWith.current) onClose()
+  }, [imp.total, onClose])
   return (
     <Dialog title="Add PDFs" onClose={onClose}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-        <DropZone onFiles={addFiles} busy={busy} compact />
-        <AddList items={items} />
-        {done && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="button" className="btn btn-primary" onClick={onClose}>
-              Done
-            </button>
-          </div>
-        )}
-      </div>
+      <DropZone compact />
+      <p className="caption" style={{ marginTop: 'var(--space-3)' }}>
+        Tip: you can also drag PDFs onto any page.
+      </p>
     </Dialog>
   )
 }

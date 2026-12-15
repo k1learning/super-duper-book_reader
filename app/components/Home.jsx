@@ -4,7 +4,7 @@ import React, { useMemo } from 'react'
 import { BookOpen, ShieldCheck, Sunrise } from 'lucide-react'
 import BookCard from './BookCard'
 import BookCover from './BookCover'
-import { AddList, DropZone, useAddPdfs } from './AddPdfs'
+import { DropZone } from './AddPdfs'
 import { useLibrary } from './LibraryContext'
 import { formatMinutes, isComeback, lastReadAt, lastReadBook, progressPercent, summarizeWeek } from '../lib/reading'
 
@@ -38,15 +38,7 @@ export function LoadError({ onRetry }) {
 
 // First run: what Bookwise is, a drop zone, and a sample book, so a new
 // reader can be on a page within a minute.
-function Welcome({ onRead }) {
-  const { refresh } = useLibrary()
-  const { items, busy, addFiles, addSample } = useAddPdfs({
-    onDone: async (results) => {
-      await refresh()
-      const first = results.find((r) => r.status === 'added') || results[0]
-      if (first) onRead(first.book.id)
-    },
-  })
+function Welcome() {
   return (
     <div className="page">
       <div className="welcome">
@@ -56,12 +48,7 @@ function Welcome({ onRead }) {
             A calm, private home for the PDFs you already have. Read, take notes on any page, and pick up where you left off.
           </p>
         </div>
-        <DropZone onFiles={addFiles} busy={busy}>
-          <button type="button" className="btn btn-ghost" onClick={addSample} disabled={busy}>
-            Try a sample book
-          </button>
-        </DropZone>
-        <AddList items={items} />
+        <DropZone showSample />
         <ul className="promise-list">
           <li className="card">
             <ShieldCheck size={20} color="var(--color-action)" aria-hidden />
@@ -203,7 +190,7 @@ export default function HomeView({ onRead, onOpenDetail, onNavigate }) {
       </div>
     )
   }
-  if (books.length === 0) return <Welcome onRead={onRead} />
+  if (books.length === 0) return <Welcome />
 
   return (
     <div className="page">

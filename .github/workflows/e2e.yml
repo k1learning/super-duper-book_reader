@@ -1,0 +1,29 @@
+name: Onboarding e2e
+
+# Imports a folder of real, varied PDFs into a production build and opens one,
+# in a current browser, an older one (no Promise.withResolvers) and a phone
+# viewport. A PR that breaks adding or reading books fails here.
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  onboarding:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: bash e2e/run-local.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-screenshots
+          path: e2e/*.png
+          if-no-files-found: ignore

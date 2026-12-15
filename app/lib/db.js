@@ -114,6 +114,15 @@ export async function getLocalFileIndex() {
 
 // ─── Adding PDFs (they stay on this device) ────────────────────────────────
 
+const INSPECT_TIMEOUT_MS = 30 * 1000
+
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms)),
+  ])
+}
+
 // Result: { status: 'added' | 'reconnected' | 'duplicate', book }
 // Throws an Error with a reader-friendly message on a bad file.
 export async function addPdfFile(file) {
@@ -137,11 +146,17 @@ export async function addPdfFile(file) {
     return { status: 'reconnected', book: known }
   }
 
+  // Title, author, page count and cover are nice to have. If PDF.js can't
+  // read them (an unusual file, an old browser, a slow machine), the book is
+  // still added with its file name as the title; the reader works out the
+  // page count when it's opened. A file is only rejected above, when it
+  // isn't a PDF at all.
   let info = { pages: 0, title: null, author: null, thumb: null }
   try {
-    info = await inspectPdf(file)
-  } catch {
-    throw new Error("This PDF couldn't be opened. It may be damaged.")
+    info = await withTimeout(inspectPdf(file), INSPECT_TIMEOUT_MS)
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn(`[Bookwise] Couldn't read details of "${file.name}"; adding it anyway.`, err)
   }
 
   const draft = {

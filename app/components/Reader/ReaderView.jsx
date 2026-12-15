@@ -342,7 +342,11 @@ export default function ReaderView({ bookId, initialPage, onClose }) {
               file={blob}
               options={docOptions}
               onLoadSuccess={onDocumentLoad}
-              onLoadError={(err) => setLoadError(err)}
+              onLoadError={(err) => {
+                // eslint-disable-next-line no-console
+                console.error('[Bookwise] PDF failed to load', err)
+                setLoadError(err)
+              }}
               onPassword={(callback, reason) => setPassword({ callback, reason })}
               loading={
                 <div className="reader-center">
@@ -366,7 +370,7 @@ export default function ReaderView({ bookId, initialPage, onClose }) {
                     <span className="meta">
                       {loadError?.name === 'InvalidPDFException'
                         ? 'The file looks damaged. Try adding a fresh copy.'
-                        : 'Something went wrong reading this file.'}
+                        : `Something went wrong reading this file${loadError?.name ? ` (${loadError.name})` : ''}. Try reloading the page.`}
                     </span>
                     <ReconnectFile book={{ ...book, fingerprint: null }} onConnected={() => { refresh(); loadFile() }} dark />
                   </div>

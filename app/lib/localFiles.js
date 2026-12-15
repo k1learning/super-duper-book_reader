@@ -7,7 +7,8 @@ export const LARGE_FILE_BYTES = 50 * 1024 * 1024
 export const MAX_FILE_BYTES = 1024 * 1024 * 1024 // 1 GB: beyond this, browser storage is unreliable
 const EDGE_BYTES = 1024 * 1024
 
-export const WORKER_SRC = '/pdf.worker.min.mjs'
+// See public/pdf.worker.compat.mjs: polyfills, then the real PDF.js worker.
+export const WORKER_SRC = '/pdf.worker.compat.mjs'
 
 let pdfjsPromise = null
 // PDF.js is only loaded when a PDF is actually added or opened, never on the
@@ -55,7 +56,9 @@ export function titleFromFileName(name) {
     .replace(/\.pdf$/i, '')
     .replace(/\s*\(\d+\)$/, '')
     .replace(/[_]+/g, ' ')
-    .replace(/\s*-\s*/g, ' - ')
+    // "research-paper" → "research paper"; a spaced " - " stays a separator.
+    .replace(/(?<=\S)-+(?=\S)/g, ' ')
+    .replace(/\s+-+\s+/g, ' - ')
     .replace(/\s+/g, ' ')
     .trim()
   if (!base) return 'Untitled'

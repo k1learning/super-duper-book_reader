@@ -1,0 +1,24 @@
+name: Post-deploy smoke test
+
+# Runs after Vercel reports a successful production deploy: checks that the
+# live site serves the PDF worker and can open a PDF, in a current browser and
+# an older one. A red run here means real readers can't open books right now.
+on:
+  deployment_status:
+
+jobs:
+  smoke:
+    if: github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.deployment.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node e2e/smoke-deployed.cjs https://super-duper-book-reader.vercel.app

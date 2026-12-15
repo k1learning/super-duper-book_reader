@@ -83,7 +83,7 @@ export default function BookCard({ book, thumb, missing, onOpenDetail, onRead, o
               : book.status === 'Paused'
                 ? statusLabel(book.status)
                 : book.totalPages
-                  ? `${book.totalPages} pages`
+                  ? `${book.totalPages} ${book.totalPages === 1 ? 'page' : 'pages'}`
                   : 'Not started'}
         </span>
         {!selectable && (

@@ -420,3 +420,45 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 @media (min-width: 1024px) {
   .reader-notes:not(.open) { display: none; }
 }
+
+/* ── Import progress ──────────────────────────────────────────────────── */
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.dropzone.importing { border-style: solid; border-color: var(--color-accent); background: var(--color-accent-soft); }
+.dropzone-progress { width: 100%; max-width: 460px; display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.import-current { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-bar { width: 100%; height: 8px; border-radius: 4px; background: rgba(26, 35, 50, 0.08); overflow: hidden; }
+.import-bar > div { height: 100%; background: var(--color-action); border-radius: 4px; transition: width 0.3s ease; }
+.import-panel {
+  position: fixed; right: var(--space-6); bottom: var(--space-6); z-index: 900; width: min(400px, calc(100vw - 32px));
+  background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg);
+  padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); animation: rise 0.2s ease;
+}
+@keyframes rise { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.import-panel-head { display: flex; align-items: flex-start; gap: var(--space-1); }
+.import-panel-head .icon-btn { width: 32px; height: 32px; flex-shrink: 0; }
+.import-panel.done .import-bar > div { background: var(--color-success); }
+.import-panel-actions { display: flex; justify-content: flex-end; }
+.job-list { list-style: none; max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 calc(-1 * var(--space-2)); }
+.job-row { display: flex; align-items: center; gap: var(--space-2); padding: 6px var(--space-2); border-radius: var(--radius-sm); font-size: var(--text-meta); }
+.job-row.error { background: #fef2f2; }
+.job-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-state { flex-shrink: 0; color: var(--color-text-light); font-size: var(--text-caption); max-width: 55%; text-align: right; }
+.job-row.error .job-state { color: var(--color-danger); white-space: normal; }
+.job-icon { flex-shrink: 0; }
+.job-icon.ok { color: var(--color-success); }
+.job-icon.err { color: var(--color-danger); }
+.job-icon.spin { color: var(--color-action); }
+.job-icon.dot { width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; background: var(--color-border); }
+.window-drop {
+  position: fixed; inset: 0; z-index: 1200; background: rgba(194, 65, 12, 0.12); backdrop-filter: blur(2px);
+  display: flex; align-items: center; justify-content: center; pointer-events: none; padding: var(--space-6);
+}
+.window-drop > div {
+  display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-10);
+  background: var(--color-surface); border: 2px dashed var(--color-action); border-radius: var(--radius-lg); color: var(--color-action); box-shadow: var(--shadow-lg);
+}
+.window-drop span { color: var(--color-text-light); font-size: var(--text-meta); }
+@media (max-width: 767px) {
+  .import-panel { right: 16px; left: 16px; width: auto; bottom: calc(var(--tabbar-height) + 12px); }
+}

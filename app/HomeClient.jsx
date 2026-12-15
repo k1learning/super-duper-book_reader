@@ -11,9 +11,9 @@ import Shelf from './components/Shelf'
 import NotesPage from './components/NotesPage'
 import BookDetailView from './components/BookDetailView'
 import SettingsDialog from './components/SettingsDialog'
-import { AddPdfsDialog } from './components/AddPdfs'
-import { LibraryProvider, useLibrary } from './components/LibraryContext'
-import { ToastProvider, useToast } from './components/Toast'
+import { AddPdfsDialog, ImportProvider } from './components/AddPdfs'
+import { LibraryProvider } from './components/LibraryContext'
+import { ToastProvider } from './components/Toast'
 
 // PDF.js is only downloaded when a book is opened, so Home loads fast.
 const ReaderView = dynamic(() => import('./components/Reader/ReaderView'), {
@@ -56,8 +56,6 @@ function useViewHistory() {
 
 function App({ user }) {
   const router = useRouter()
-  const toast = useToast()
-  const { refresh } = useLibrary()
   const { route, push, back } = useViewHistory()
   const [adding, setAdding] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -71,26 +69,18 @@ function App({ user }) {
     }
   }
 
+  const closeAdd = useCallback(() => setAdding(false), [])
+
   const navigate = (view) => {
     if (TOP_LEVEL.includes(view) && route.view !== view) push({ view })
   }
   const openDetail = (bookId) => push({ view: 'detail', bookId })
   const read = (bookId, page) => push({ view: 'reader', bookId, page: page || null })
 
-  const onAdded = async (results) => {
-    await refresh()
-    const added = results.filter((r) => r.status === 'added').length
-    const reconnected = results.filter((r) => r.status === 'reconnected').length
-    const parts = []
-    if (added) parts.push(`${added} ${added === 1 ? 'book' : 'books'} added`)
-    if (reconnected) parts.push(`${reconnected} reconnected to your notes`)
-    if (parts.length) toast(parts.join(', '))
-  }
-
   const shellView = route.view === 'reader' ? 'shelf' : route.view
 
   return (
-    <>
+    <ImportProvider onOpenBook={(id) => read(id)} onShowShelf={() => navigate('shelf')}>
       <AppShell
         view={shellView}
         onNavigate={navigate}
@@ -114,9 +104,9 @@ function App({ user }) {
       {route.view === 'reader' && (
         <ReaderView key={`${route.bookId}:${route.page || ''}`} bookId={route.bookId} initialPage={route.page} onClose={back} />
       )}
-      {adding && <AddPdfsDialog onClose={() => setAdding(false)} onAdded={onAdded} />}
+      {adding && <AddPdfsDialog onClose={closeAdd} />}
       {settingsOpen && <SettingsDialog user={user} onClose={() => setSettingsOpen(false)} onSignOut={handleSignOut} />}
-    </>
+    </ImportProvider>
   )
 }
 
