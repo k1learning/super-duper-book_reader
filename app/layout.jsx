@@ -1,5 +1,6 @@
 import './polyfill'
 import './globals.css'
+import './themes.css'
 import { THEME_SCRIPT } from './lib/theme'
 
 export const metadata = {

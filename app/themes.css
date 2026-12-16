@@ -1,0 +1,224 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Bookwise theme variants. Set on <html data-theme="…"> (see lib/theme.js).
+   "classic" is the control: the :root tokens in globals.css, unchanged.
+   Each variant changes more than colour (type, borders, surfaces, shape),
+   so they can be told apart at a glance. Text and button pairs meet WCAG AA.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.page-title, .welcome h1, .resume-headline, .detail-title, .section-title, .dialog-head h2 { font-family: var(--font-heading); }
+
+/* ── Café: an evening coffee house. Dark espresso, cream type, caramel. ── */
+[data-theme='cafe'] {
+  color-scheme: dark;
+  --color-bg: #1e1511;
+  --color-surface: #2a1e18;
+  --color-surface-muted: #36271f;
+  --color-border: #4a3628;
+  --color-border-strong: #6b4f3a;
+  --color-text: #f3e6d3;
+  --color-text-light: #c9b29a;
+  --color-accent: #d9a066;
+  --color-accent-soft: #3d2b1f;
+  --color-action: #e0a96d;          /* caramel button, dark text on it */
+  --color-action-hover: #f0bd85;
+  --color-focus: #ffd59e;
+  --color-success: #8fd19e;
+  --color-danger: #ff9b8a;
+  --font-sans: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Fraunces', Georgia, serif;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 26px;
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+[data-theme='cafe'] body { background: radial-gradient(ellipse at 30% -10%, #3a2619 0%, #1e1511 55%) fixed; }
+[data-theme='cafe'] .btn-primary { color: #1e1511; }
+[data-theme='cafe'] .btn-primary:hover:not(:disabled) { color: #1e1511; }
+[data-theme='cafe'] .link-btn, [data-theme='cafe'] .note-item-page { color: #e8b77f; }
+[data-theme='cafe'] .sidebar, [data-theme='cafe'] .topbar, [data-theme='cafe'] .tabbar { background: rgba(20, 13, 10, 0.6); border-color: #3a2a20; }
+[data-theme='cafe'] .nav-item[aria-current='page'] { color: #1e1511; background: #e0a96d; }
+[data-theme='cafe'] .nav-item:hover, [data-theme='cafe'] .btn-ghost:hover:not(:disabled), [data-theme='cafe'] .icon-btn:hover:not(:disabled) { background: rgba(255, 235, 210, 0.08); }
+[data-theme='cafe'] .logo-mark { background: #e0a96d; color: #1e1511; }
+[data-theme='cafe'] .card { border-color: #4a3628; }
+[data-theme='cafe'] .home-greeting, [data-theme='cafe'] .welcome h1, [data-theme='cafe'] .resume-headline { font-style: italic; font-weight: 500; letter-spacing: -0.01em; }
+[data-theme='cafe'] .home-greeting { font-size: 2.25rem; }
+[data-theme='cafe'] .resume-eyebrow { color: #e0a96d; letter-spacing: 0.14em; }
+[data-theme='cafe'] .week-dot { border-color: #5a4232; }
+[data-theme='cafe'] .week-dot.read { box-shadow: 0 0 0 4px rgba(217, 160, 102, 0.18); }
+[data-theme='cafe'] .progress-bar { background: #3d2b1f; }
+[data-theme='cafe'] .book-card-menu .icon-btn { background: rgba(30, 21, 17, 0.85); color: #f3e6d3; }
+[data-theme='cafe'] .toast { background: #f3e6d3; color: #1e1511; }
+[data-theme='cafe'] .toast button { color: #8a4b1c; }
+[data-theme='cafe'] .chip[aria-pressed='true'] { background: #e0a96d; color: #1e1511; border-color: #e0a96d; }
+[data-theme='cafe'] .skeleton { background: linear-gradient(90deg, #2a1e18 0%, #36271f 50%, #2a1e18 100%); background-size: 200% 100%; }
+[data-theme='cafe'] .dialog-backdrop { background: rgba(0, 0, 0, 0.6); }
+[data-theme='cafe'] .auth-page { background: radial-gradient(ellipse at 50% 0%, #4a2f1e 0%, #1e1511 60%); }
+[data-theme='cafe'] .dropzone { border-color: #6b4f3a; }
+[data-theme='cafe'] .notice { color: var(--color-text); }
+
+/* ── Bookshop: an old library. Green leather, brass rules, parchment. ──── */
+[data-theme='library'] {
+  --color-bg: #efe8d8;
+  --color-surface: #faf6ec;
+  --color-surface-muted: #e7dec9;
+  --color-border: #d3c6a8;
+  --color-border-strong: #b8a67e;
+  --color-text: #1b241f;
+  --color-text-light: #4a5249;
+  --color-accent: #a8823f;
+  --color-accent-soft: #efe3c6;
+  --color-action: #1f4d3a;
+  --color-action-hover: #143527;
+  --font-sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Libre Baskerville', Georgia, serif;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --shadow-sm: 0 1px 0 rgba(27, 36, 31, 0.08);
+  --shadow-md: 0 6px 16px rgba(27, 36, 31, 0.12);
+}
+[data-theme='library'] body {
+  background-color: #efe8d8;
+  background-image: repeating-linear-gradient(0deg, rgba(120, 90, 40, 0.035) 0 1px, transparent 1px 4px);
+}
+[data-theme='library'] .sidebar, [data-theme='library'] .tabbar { background: #1f4d3a; border-color: #143527; box-shadow: inset -3px 0 0 #a8823f; }
+[data-theme='library'] .tabbar { box-shadow: inset 0 3px 0 #a8823f; }
+[data-theme='library'] .sidebar .nav-item, [data-theme='library'] .tabbar .nav-item { color: #d9e4dc; font-family: var(--font-heading); font-weight: 400; }
+[data-theme='library'] .sidebar .nav-item:hover, [data-theme='library'] .tabbar .nav-item:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+[data-theme='library'] .sidebar .nav-item[aria-current='page'], [data-theme='library'] .tabbar .nav-item[aria-current='page'] { color: #1b241f; background: #e9d9b5; }
+[data-theme='library'] .sidebar .caption { color: #f2ede1 !important; font-family: var(--font-heading); }
+[data-theme='library'] .sidebar :focus-visible, [data-theme='library'] .tabbar :focus-visible { outline-color: #e9d9b5; }
+[data-theme='library'] .logo-mark { background: #a8823f; }
+[data-theme='library'] .topbar { background: transparent; border-bottom: 1px solid #c8b78f; box-shadow: 0 3px 0 -2px #c8b78f; }
+[data-theme='library'] .card { border: 1px solid #c8b78f; outline: 1px solid #c8b78f; outline-offset: -5px; }
+[data-theme='library'] .home-greeting { font-size: 2rem; font-weight: 400; font-style: italic; padding-bottom: var(--space-3); border-bottom: 1px solid #b8a67e; }
+[data-theme='library'] .resume-headline, [data-theme='library'] .detail-title, [data-theme='library'] .page-title { font-weight: 700; letter-spacing: -0.01em; }
+[data-theme='library'] .resume-eyebrow, [data-theme='library'] .section-title { font-variant: small-caps; letter-spacing: 0.08em; text-transform: none; }
+[data-theme='library'] .resume-eyebrow { font-family: var(--font-heading); font-size: 0.85rem; color: #7a5f2c; }
+[data-theme='library'] .section-title { font-size: 1.25rem; }
+[data-theme='library'] .cover { border-radius: 2px 4px 4px 2px; box-shadow: inset 6px 0 0 rgba(0, 0, 0, 0.18), 2px 3px 8px rgba(27, 36, 31, 0.25); }
+[data-theme='library'] .week-dot.read { background: #1f4d3a; border-color: #1f4d3a; }
+[data-theme='library'] .progress-bar > div { background: #a8823f; }
+[data-theme='library'] .btn-primary { letter-spacing: 0.02em; }
+[data-theme='library'] .auth-page { background: #1f4d3a; }
+[data-theme='library'] .auth-page .auth-brand, [data-theme='library'] .auth-page .auth-brand p, [data-theme='library'] .auth-page .wordmark { color: #f2ede1; }
+[data-theme='library'] .auth-card { border-top: 4px solid #a8823f; }
+
+/* ── Calm reading: an e-ink page. Black on paper, serif, no boxes. ─────── */
+[data-theme='calm'] {
+  --color-bg: #f8f7f3;
+  --color-surface: #f8f7f3;
+  --color-surface-muted: #eeece5;
+  --color-border: #dcd9cf;
+  --color-border-strong: #a9a597;
+  --color-text: #1c1c1c;
+  --color-text-light: #55534d;
+  --color-accent: #1c1c1c;
+  --color-accent-soft: #eeece5;
+  --color-action: #1c1c1c;
+  --color-action-hover: #000;
+  --font-sans: 'Literata', Georgia, serif;
+  --font-heading: 'Literata', Georgia, serif;
+  --text-body: 1.0625rem;
+  --text-meta: 0.9375rem;
+  --text-caption: 0.8125rem;
+  --radius-sm: 0;
+  --radius-md: 0;
+  --radius-lg: 0;
+  --shadow-sm: none;
+  --shadow-md: 0 1px 0 #dcd9cf;
+  --shadow-lg: 0 8px 30px rgba(0, 0, 0, 0.12);
+}
+[data-theme='calm'] body { line-height: 1.65; }
+[data-theme='calm'] .sidebar, [data-theme='calm'] .topbar, [data-theme='calm'] .tabbar { background: var(--color-bg); border-color: transparent; }
+[data-theme='calm'] .tabbar { border-top: 1px solid #dcd9cf; }
+[data-theme='calm'] .nav-item[aria-current='page'] { background: transparent; color: #1c1c1c; text-decoration: underline; text-underline-offset: 4px; }
+[data-theme='calm'] .logo-mark { background: transparent; color: #1c1c1c; border: 1px solid #1c1c1c; }
+[data-theme='calm'] .card { background: transparent; border: none; border-top: 1px solid #1c1c1c; border-radius: 0; box-shadow: none; }
+[data-theme='calm'] .resume-card, [data-theme='calm'] .week-card { padding-left: 0; padding-right: 0; }
+[data-theme='calm'] .home-greeting { font-size: 2.5rem; font-weight: 400; letter-spacing: -0.02em; margin-bottom: var(--space-8); }
+[data-theme='calm'] .resume-headline { font-size: 1.75rem; font-weight: 500; }
+[data-theme='calm'] .section-title { font-weight: 500; }
+[data-theme='calm'] .resume-eyebrow { font-weight: 400; letter-spacing: 0.12em; }
+[data-theme='calm'] .btn { font-family: 'Inter', system-ui, sans-serif; font-weight: 500; }
+[data-theme='calm'] .btn-primary { background: #1c1c1c; }
+[data-theme='calm'] .btn-secondary { background: transparent; border-color: #1c1c1c; }
+[data-theme='calm'] .week-dot { width: 10px; height: 10px; border-width: 1px; border-color: #a9a597; }
+[data-theme='calm'] .week-dot.read { background: #1c1c1c; border-color: #1c1c1c; }
+[data-theme='calm'] .progress-bar { height: 2px; background: #dcd9cf; }
+[data-theme='calm'] .progress-bar > div { background: #1c1c1c; }
+[data-theme='calm'] .cover { border: none; filter: saturate(0.55); }
+[data-theme='calm'] .chip[aria-pressed='true'] { background: #1c1c1c; }
+[data-theme='calm'] .reader-notes { font-family: var(--font-heading); }
+[data-theme='calm'] .auth-card { border: none; border-top: 1px solid #1c1c1c; background: transparent; }
+
+/* ── Neobrutalism: thick black lines, hard shadows, loud flat colour. ──── */
+[data-theme='neo'] {
+  --color-bg: #fff4d6;
+  --color-surface: #ffffff;
+  --color-surface-muted: #fff0c2;
+  --color-border: #000000;
+  --color-border-strong: #000000;
+  --color-text: #000000;
+  --color-text-light: #2b2b2b;
+  --color-accent: #ff6b9d;
+  --color-accent-soft: #ffe0ec;
+  --color-action: #ffd23f;           /* yellow button, black text on it */
+  --color-action-hover: #ffc300;
+  --color-focus: #5b8cff;
+  --font-sans: 'Space Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: 'Archivo Black', 'Space Grotesk', system-ui, sans-serif;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --shadow-sm: 4px 4px 0 #000;
+  --shadow-md: 6px 6px 0 #000;
+  --shadow-lg: 8px 8px 0 #000;
+}
+[data-theme='neo'] .card, [data-theme='neo'] .dialog, [data-theme='neo'] .menu, [data-theme='neo'] .import-panel, [data-theme='neo'] .note-result, [data-theme='neo'] .note-item { border: 3px solid #000; box-shadow: 6px 6px 0 #000; }
+[data-theme='neo'] .btn { border: 3px solid #000; box-shadow: 3px 3px 0 #000; font-weight: 700; transition: transform 0.08s ease, box-shadow 0.08s ease; }
+[data-theme='neo'] .btn:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 #000; }
+[data-theme='neo'] .btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: none; }
+[data-theme='neo'] .btn-primary { color: #000; }
+[data-theme='neo'] .btn-secondary { background: #fff; }
+[data-theme='neo'] .link-btn { color: #000; text-decoration-thickness: 3px; text-decoration-color: #ff6b9d; }
+[data-theme='neo'] .sidebar { background: #5b8cff; border-right: 3px solid #000; }
+[data-theme='neo'] .tabbar { background: #5b8cff; border-top: 3px solid #000; }
+[data-theme='neo'] .sidebar .nav-item, [data-theme='neo'] .tabbar .nav-item { color: #000; }
+[data-theme='neo'] .nav-item[aria-current='page'] { background: #ffd23f; color: #000; border: 3px solid #000; box-shadow: 3px 3px 0 #000; }
+[data-theme='neo'] .sidebar .caption { color: #000 !important; }
+[data-theme='neo'] .logo-mark { background: #ff6b9d; color: #000; border: 3px solid #000; box-shadow: 3px 3px 0 #000; }
+[data-theme='neo'] .topbar { background: #fff4d6; border-bottom: 3px solid #000; }
+[data-theme='neo'] .avatar { border: 3px solid #000; background: #a6f0c6; }
+[data-theme='neo'] .home-greeting { font-size: 2.4rem; font-weight: 400; letter-spacing: -0.01em; text-transform: uppercase; display: inline-block; background: #a6f0c6; padding: 4px 12px; border: 3px solid #000; box-shadow: 5px 5px 0 #000; }
+[data-theme='neo'] .resume-headline, [data-theme='neo'] .page-title, [data-theme='neo'] .welcome h1, [data-theme='neo'] .section-title, [data-theme='neo'] .detail-title { font-weight: 400; letter-spacing: 0; }
+[data-theme='neo'] .resume-eyebrow { display: inline-block; align-self: flex-start; background: #ff6b9d; color: #000; padding: 2px 8px; border: 2px solid #000; letter-spacing: 0.08em; }
+[data-theme='neo'] .resume-card { background: #ffffff; }
+[data-theme='neo'] .week-card { background: #c4b5fd; }
+[data-theme='neo'] .week-day { color: #000; }
+[data-theme='neo'] .week-dot { border-radius: 4px; border: 3px solid #000; background: #fff; }
+[data-theme='neo'] .week-dot.read { background: #ff6b9d; border-color: #000; }
+[data-theme='neo'] .week-stat span { color: #000; }
+[data-theme='neo'] .progress-bar { height: 10px; border: 2px solid #000; background: #fff; border-radius: 0; }
+[data-theme='neo'] .progress-bar > div { background: #ff6b9d; border-radius: 0; }
+[data-theme='neo'] .cover { border: 3px solid #000; box-shadow: 5px 5px 0 #000; }
+[data-theme='neo'] .book-card-open:hover .cover { transform: translate(-2px, -2px); box-shadow: 7px 7px 0 #000; }
+[data-theme='neo'] .book-card-menu .icon-btn { border: 2px solid #000; box-shadow: 2px 2px 0 #000; background: #fff; }
+[data-theme='neo'] .chip { border: 2px solid #000; box-shadow: 2px 2px 0 #000; }
+[data-theme='neo'] .chip[aria-pressed='true'] { background: #000; color: #fff4d6; }
+[data-theme='neo'] .input, [data-theme='neo'] .textarea, [data-theme='neo'] .select { border: 3px solid #000; }
+[data-theme='neo'] .dropzone { border: 3px dashed #000; background: #fff; }
+[data-theme='neo'] .promise-list li:nth-child(1) { background: #a6f0c6; }
+[data-theme='neo'] .promise-list li:nth-child(2) { background: #c4b5fd; }
+[data-theme='neo'] .promise-list li:nth-child(3) { background: #ffd23f; }
+[data-theme='neo'] .auth-page { background: #5b8cff; }
+[data-theme='neo'] .auth-card { background: #fff4d6; }
+[data-theme='neo'] .toast { background: #000; color: #fff4d6; border: 3px solid #000; box-shadow: 4px 4px 0 #ff6b9d; }
+[data-theme='neo'] .toast button { color: #ffd23f; }
+@media (max-width: 767px) {
+  [data-theme='neo'] .home-greeting { font-size: 1.5rem; }
+  [data-theme='calm'] .home-greeting { font-size: 1.8rem; margin-bottom: var(--space-5); }
+  [data-theme='cafe'] .home-greeting { font-size: 1.7rem; }
+}

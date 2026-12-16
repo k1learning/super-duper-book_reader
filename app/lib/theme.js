@@ -5,16 +5,18 @@
 
 export const THEMES = [
   { id: 'classic', label: 'Classic', hint: 'Warm white and coral' },
-  { id: 'cafe', label: 'Café', hint: 'Espresso, crema and cream' },
+  { id: 'cafe', label: 'Café', hint: 'Dark espresso, cream and caramel' },
   { id: 'library', label: 'Bookshop', hint: 'Library green, brass and parchment' },
-  { id: 'calm', label: 'Calm reading', hint: 'Paper, ink and quiet blue' },
+  { id: 'calm', label: 'Calm reading', hint: 'Black ink on paper, like e-ink' },
+  { id: 'neo', label: 'Neobrutalism', hint: 'Bold lines, hard shadows, loud colour' },
 ]
 // Each theme's web fonts, loaded only when that theme is in use, so the
 // classic theme (and anyone not testing a variant) downloads nothing extra.
 export const THEME_FONTS = {
-  cafe: 'family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Nunito+Sans:wght@400;600;700',
-  library: 'family=Libre+Baskerville:wght@400;700&family=Source+Sans+3:wght@400;600;700',
-  calm: 'family=Literata:opsz,wght@7..72,400;7..72,500;7..72,600&family=Inter:wght@400;500;600;700',
+  cafe: 'family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Nunito+Sans:wght@400;600;700',
+  library: 'family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&family=Source+Sans+3:wght@400;600;700',
+  calm: 'family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;1,7..72,400&family=Inter:wght@400;500;600;700',
+  neo: 'family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700',
 }
 const fontHref = (q) => `https://fonts.googleapis.com/css2?${q}&display=swap`
 

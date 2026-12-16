@@ -465,89 +465,6 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
   .import-panel { right: 16px; left: 16px; width: auto; bottom: calc(var(--tabbar-height) + 12px); }
 }
 
-/* ── Theme variants (A/B lab) ─────────────────────────────────────────────
-   Set on <html data-theme="…">. "classic" is the control (the :root tokens
-   above). Choose in Settings › Appearance, or preview with ?theme=cafe.
-   Every text/background pair below meets WCAG AA; button text on
-   --color-action is at least 7:1.                                          */
-.page-title, .welcome h1, .resume-headline, .detail-title, .section-title, .dialog-head h2 { font-family: var(--font-heading); }
-
-/* Café: espresso, crema and steamed milk. Warm, cosy, a little rounder. */
-[data-theme='cafe'] {
-  --color-bg: #f5ede3;
-  --color-surface: #fffaf4;
-  --color-surface-muted: #efe3d4;
-  --color-border: #e2d3c0;
-  --color-border-strong: #cdb79c;
-  --color-text: #2b1d14;
-  --color-text-light: #6a5444;
-  --color-accent: #c08552;
-  --color-accent-soft: #f6e6d4;
-  --color-action: #6f4426;
-  --color-action-hover: #54321b;
-  --font-sans: 'Nunito Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-heading: 'Fraunces', Georgia, serif;
-  --radius-md: 14px;
-  --radius-lg: 22px;
-  --shadow-sm: 0 1px 3px rgba(60, 35, 15, 0.08);
-  --shadow-md: 0 8px 22px rgba(60, 35, 15, 0.10);
-}
-[data-theme='cafe'] .page-title, [data-theme='cafe'] .home-greeting, [data-theme='cafe'] .welcome h1 { font-weight: 600; letter-spacing: -0.01em; }
-
-/* Bookshop: old library green, brass and parchment. Classic serif headings. */
-[data-theme='library'] {
-  --color-bg: #f2ede1;
-  --color-surface: #fbf8f1;
-  --color-surface-muted: #e9e2d2;
-  --color-border: #ddd3bf;
-  --color-border-strong: #c4b697;
-  --color-text: #1d2621;
-  --color-text-light: #4f5a52;
-  --color-accent: #b08d57;
-  --color-accent-soft: #efe6d3;
-  --color-action: #1f4d3a;
-  --color-action-hover: #143527;
-  --font-sans: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-heading: 'Libre Baskerville', Georgia, serif;
-  --radius-sm: 3px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-}
-[data-theme='library'] .page-title, [data-theme='library'] .home-greeting, [data-theme='library'] .welcome h1,
-[data-theme='library'] .resume-headline, [data-theme='library'] .detail-title { font-weight: 700; letter-spacing: -0.01em; }
-[data-theme='library'] .sidebar, [data-theme='library'] .tabbar { background: #1f4d3a; border-color: #143527; }
-[data-theme='library'] .sidebar .nav-item, [data-theme='library'] .tabbar .nav-item { color: #d9e4dc; }
-[data-theme='library'] .sidebar .nav-item:hover, [data-theme='library'] .tabbar .nav-item:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
-[data-theme='library'] .sidebar .nav-item[aria-current='page'], [data-theme='library'] .tabbar .nav-item[aria-current='page'] { color: #1d2621; background: #e9d9b5; }
-[data-theme='library'] .sidebar .caption { color: #fff !important; }
-[data-theme='library'] .logo-mark { background: #b08d57; }
-
-/* Calm reading: paper and ink. Quiet slate blue, serif reading type, more air. */
-[data-theme='calm'] {
-  --color-bg: #f7f6f2;
-  --color-surface: #ffffff;
-  --color-surface-muted: #eeede7;
-  --color-border: #e3e1d9;
-  --color-border-strong: #c9c6ba;
-  --color-text: #22262b;
-  --color-text-light: #5a6069;
-  --color-accent: #8aa4bb;
-  --color-accent-soft: #eaf0f5;
-  --color-action: #2f4b66;
-  --color-action-hover: #1f3449;
-  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-heading: 'Literata', Georgia, serif;
-  --text-body: 1rem;
-  --text-meta: 0.875rem;
-  --shadow-sm: none;
-  --shadow-md: 0 6px 18px rgba(34, 38, 43, 0.06);
-}
-[data-theme='calm'] body { line-height: 1.6; }
-[data-theme='calm'] .card { box-shadow: none; }
-[data-theme='calm'] .page-title, [data-theme='calm'] .home-greeting, [data-theme='calm'] .welcome h1 { font-weight: 500; letter-spacing: -0.01em; }
-[data-theme='calm'] .resume-headline { font-weight: 600; }
-[data-theme='calm'] .reader-notes { font-family: var(--font-heading); }
-
 /* ── Home layout variants ─────────────────────────────────────────────────
    "split" (control): resume card and This week side by side.
    "focus": one column; the book you're reading is the hero, This week
@@ -583,10 +500,10 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 .theme-option[aria-checked='true'] { border-color: var(--color-action); box-shadow: 0 0 0 1px var(--color-action); }
 .theme-swatch { width: 100%; height: 28px; border-radius: var(--radius-sm); margin-bottom: 6px; border: 1px solid rgba(0, 0, 0, 0.08); }
 .theme-option[data-swatch='classic'] .theme-swatch { background: linear-gradient(90deg, #fbf7f0 0 40%, #ff7f50 40% 70%, #c2410c 70%); }
-.theme-option[data-swatch='cafe'] .theme-swatch { background: linear-gradient(90deg, #f5ede3 0 40%, #c08552 40% 70%, #6f4426 70%); }
+.theme-option[data-swatch='cafe'] .theme-swatch { background: linear-gradient(90deg, #1e1511 0 45%, #d9a066 45% 70%, #f3e6d3 70%); }
 .theme-option[data-swatch='library'] .theme-swatch { background: linear-gradient(90deg, #f2ede1 0 40%, #b08d57 40% 70%, #1f4d3a 70%); }
-.theme-option[data-swatch='calm'] .theme-swatch { background: linear-gradient(90deg, #f7f6f2 0 40%, #8aa4bb 40% 70%, #2f4b66 70%); }
-[data-theme='library'] .sidebar :focus-visible, [data-theme='library'] .tabbar :focus-visible { outline-color: #e9d9b5; }
+.theme-option[data-swatch='calm'] .theme-swatch { background: linear-gradient(90deg, #faf9f5 0 60%, #1c1c1c 60%); }
+.theme-option[data-swatch='neo'] .theme-swatch { background: linear-gradient(90deg, #fff4d6 0 35%, #ffd23f 35% 55%, #ff6b9d 55% 75%, #5b8cff 75%); border: 2px solid #000; }
 
 /* Theme preview page (/themes) */
 .theme-preview-bar {
@@ -598,14 +515,4 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 .theme-preview-bar .caption { color: inherit; opacity: 0.8; }
 .theme-preview-bar + .app .tabbar { display: none; }
 
-/* Make each theme recognisable at a glance, including sign-in. */
-[data-theme='cafe'] .sidebar, [data-theme='cafe'] .tabbar { background: #efe3d4; border-color: #e2d3c0; }
-[data-theme='cafe'] .topbar { background: #fffaf4; }
-[data-theme='cafe'] .auth-page { background: radial-gradient(circle at 50% 0%, #f6e6d4 0%, #f5ede3 45%, #ead9c4 100%); }
-[data-theme='library'] .auth-page { background: #1f4d3a; }
-[data-theme='library'] .auth-page .auth-brand, [data-theme='library'] .auth-page .auth-brand p, [data-theme='library'] .auth-page .wordmark { color: #f2ede1; }
-[data-theme='library'] .auth-page .logo-mark { background: #b08d57; }
-[data-theme='library'] .auth-card { border-top: 4px solid #b08d57; }
-[data-theme='calm'] .sidebar, [data-theme='calm'] .topbar { background: var(--color-bg); }
-[data-theme='calm'] .auth-card { box-shadow: none; }
 .wordmark, .auth-card h1 { font-family: var(--font-heading); }
