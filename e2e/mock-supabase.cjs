@@ -1,6 +1,7 @@
 // Minimal in-memory stand-in for Supabase (auth/v1/user, PostgREST subset, storage stubs) for local UI testing.
 const http = require('http')
 const crypto = require('crypto')
+const meta = { full_name: 'Test Reader' }
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'reader@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {} }
 const db = { books: [], notes: [], reading_sessions: [], canvas_notes: [] }
 const COLS = {
@@ -47,7 +48,11 @@ http.createServer((req, res) => {
   req.on('end', () => {
     const url = new URL(req.url, 'http://x')
     if (req.method === 'OPTIONS') return send(res, 204)
-    if (url.pathname === '/auth/v1/user') return send(res, 200, { ...USER, user_metadata: { full_name: 'Test Reader' } })
+    if (url.pathname === '/auth/v1/user') {
+      if (req.method === 'PUT') Object.assign(meta, JSON.parse(data || '{}').data || {})
+      return send(res, 200, { ...USER, user_metadata: { ...meta } })
+    }
+    if (url.pathname === '/__meta' && req.method === 'POST') { for (const k of Object.keys(meta)) delete meta[k]; Object.assign(meta, JSON.parse(data)); return send(res, 200, { ok: true }) }
     if (url.pathname === '/auth/v1/logout') return send(res, 204)
     if (url.pathname.startsWith('/storage/v1/bucket')) return send(res, 200, [])
     if (url.pathname.startsWith('/storage/v1/')) return send(res, 200, [])

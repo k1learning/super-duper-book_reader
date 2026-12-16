@@ -6,6 +6,8 @@ import { useLibrary } from './LibraryContext'
 import { useToast } from './Toast'
 import { deleteAllMyData, removeLocalCopy } from '../lib/db'
 import { estimateStorage, formatBytes } from '../lib/localFiles'
+import { cleanName } from '../lib/profile'
+import { THEMES, getTheme, setTheme } from '../lib/theme'
 
 function exportNotesMarkdown(books) {
   const withNotes = books.filter((b) => (b.notes || []).length > 0)
@@ -28,7 +30,64 @@ function exportNotesMarkdown(books) {
   return withNotes.reduce((n, b) => n + b.notes.length, 0)
 }
 
-export default function SettingsDialog({ user, onClose, onSignOut }) {
+function NameField({ user, onRename }) {
+  const toast = useToast()
+  const [value, setValue] = useState(user?.name || '')
+  const [saving, setSaving] = useState(false)
+  const changed = cleanName(value) !== (user?.name || '')
+  return (
+    <form
+      className="field"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        setSaving(true)
+        const ok = await onRename(cleanName(value))
+        setSaving(false)
+        toast(ok ? 'Name saved' : 'Saved on this device. We\'ll sync it next time you\'re online.')
+      }}
+    >
+      <label htmlFor="settings-name">What should we call you?</label>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input id="settings-name" className="input" maxLength={40} autoComplete="given-name" value={value} onChange={(e) => setValue(e.target.value)} />
+        <button type="submit" className="btn btn-secondary" disabled={!changed || saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function ThemePicker() {
+  const [theme, setLocal] = useState('classic')
+  useEffect(() => setLocal(getTheme()), [])
+  return (
+    <section className="settings-section">
+      <h3>Appearance</h3>
+      <div className="theme-options" role="radiogroup" aria-label="Theme">
+        {THEMES.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="radio"
+            aria-checked={theme === t.id}
+            className="theme-option"
+            data-swatch={t.id}
+            onClick={() => {
+              setTheme(t.id)
+              setLocal(t.id)
+            }}
+          >
+            <span className="theme-swatch" aria-hidden />
+            <strong>{t.label}</strong>
+            <span className="caption">{t.hint}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export default function SettingsDialog({ user, onRename, onClose, onSignOut }) {
   const { books, localFiles, refresh } = useLibrary()
   const toast = useToast()
   const [estimate, setEstimate] = useState(null)
@@ -47,7 +106,8 @@ export default function SettingsDialog({ user, onClose, onSignOut }) {
     <Dialog title="Settings" onClose={onClose}>
       <section className="settings-section">
         <h3>Account</h3>
-        <span className="meta">Signed in as {user?.name ? `${user.name} (${user.email})` : user?.email}</span>
+        <span className="meta">Signed in as {user?.email}</span>
+        {onRename && <NameField user={user} onRename={onRename} />}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-secondary" onClick={() => onSignOut({ removeLocalData: false })}>
             Sign out
@@ -57,6 +117,7 @@ export default function SettingsDialog({ user, onClose, onSignOut }) {
           </button>
         </div>
       </section>
+      <ThemePicker />
 
       <section className="settings-section">
         <h3>Books on this device</h3>

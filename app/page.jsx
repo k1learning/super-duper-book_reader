@@ -5,6 +5,7 @@ import HomeClient from './HomeClient'
 import { ensureSupabaseSetup } from './lib/supabase-setup'
 import { createClient } from './lib/supabase-ssr/server'
 import { isSupabaseConfigured } from './lib/supabase'
+import { suggestedName } from './lib/profile'
 
 export default async function Home() {
   let user = null
@@ -34,8 +35,11 @@ export default async function Home() {
           ? {
               id: user.id,
               email: user.email ?? '',
-              // Google sign-in fills full_name/name; email sign-ups may have neither.
-              name: String(meta.full_name || meta.name || '').trim(),
+              // What the reader asked us to call them (onboarding name step).
+              // Before they've answered, fall back to their sign-in name.
+              name: typeof meta.display_name === 'string' ? meta.display_name : String(meta.full_name || meta.name || '').trim(),
+              nameAsked: typeof meta.display_name === 'string',
+              suggestedName: suggestedName(meta),
               avatarUrl: meta.avatar_url || meta.picture || '',
             }
           : null

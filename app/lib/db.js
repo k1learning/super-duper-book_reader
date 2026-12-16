@@ -469,3 +469,22 @@ export async function getPendingMutationCount() {
   const queue = await getQueuedMutations()
   return queue.length
 }
+
+// Save what the reader wants to be called (user_metadata.display_name).
+// Kept on this device too, so the greeting works even if the save fails or
+// the reader is offline; the server copy is retried on the next save.
+export async function saveDisplayName(userId, name) {
+  try {
+    localStorage.setItem(`bookwise-display-name:${userId}`, name)
+  } catch {}
+  const { error } = await getBrowserClient().auth.updateUser({ data: { display_name: name } })
+  if (error) throw error
+}
+
+export function getLocalDisplayName(userId) {
+  try {
+    return localStorage.getItem(`bookwise-display-name:${userId}`)
+  } catch {
+    return null
+  }
+}

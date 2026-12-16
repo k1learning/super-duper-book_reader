@@ -6,6 +6,7 @@ import BookCard from './BookCard'
 import BookCover from './BookCover'
 import { DropZone } from './AddPdfs'
 import { useLibrary } from './LibraryContext'
+import { timeGreeting, withName } from '../lib/profile'
 import { formatMinutes, isComeback, lastReadAt, lastReadBook, progressPercent, summarizeWeek } from '../lib/reading'
 
 export function ShelfSkeleton({ count = 6 }) {
@@ -38,12 +39,12 @@ export function LoadError({ onRetry }) {
 
 // First run: what Bookwise is, a drop zone, and a sample book, so a new
 // reader can be on a page within a minute.
-function Welcome() {
+function Welcome({ name }) {
   return (
     <div className="page">
       <div className="welcome">
         <div>
-          <h1>Welcome to Bookwise</h1>
+          <h1>{withName('Welcome to Bookwise', name)}</h1>
           <p className="meta" style={{ fontSize: '1rem', marginTop: 8 }}>
             A calm, private home for the PDFs you already have. Read, take notes on any page, and pick up where you left off.
           </p>
@@ -158,7 +159,7 @@ function ThisWeek({ sessions }) {
   )
 }
 
-export default function HomeView({ onRead, onOpenDetail, onNavigate }) {
+export default function HomeView({ name = '', onRead, onOpenDetail, onNavigate }) {
   const { books, sessions, thumbs, status, refresh, removeBooks, hasFile } = useLibrary()
 
   const resume = useMemo(() => {
@@ -190,11 +191,11 @@ export default function HomeView({ onRead, onOpenDetail, onNavigate }) {
       </div>
     )
   }
-  if (books.length === 0) return <Welcome />
+  if (books.length === 0) return <Welcome name={name} />
 
   return (
     <div className="page">
-      <h1 className="sr-only">Home</h1>
+      <h1 className="home-greeting">{withName(timeGreeting(), name)}</h1>
       <div className="home-grid">
         {resume ? (
           <ResumeCard
