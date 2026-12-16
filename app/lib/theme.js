@@ -51,4 +51,27 @@ export function setTheme(id) {
   try {
     localStorage.setItem('bookwise-theme', id)
   } catch {}
+  window.dispatchEvent(new CustomEvent('bookwise-theme', { detail: id }))
+}
+
+// One-tap "Bold mode": switches to neobrutalism and back to whatever theme
+// the reader had before.
+export function isBold() {
+  return getTheme() === 'neo'
+}
+
+export function toggleBold() {
+  if (isBold()) {
+    let back = DEFAULT_THEME
+    try {
+      back = localStorage.getItem('bookwise-theme-before-bold') || DEFAULT_THEME
+    } catch {}
+    setTheme(back === 'neo' ? DEFAULT_THEME : back)
+    return false
+  }
+  try {
+    localStorage.setItem('bookwise-theme-before-bold', getTheme())
+  } catch {}
+  setTheme('neo')
+  return true
 }

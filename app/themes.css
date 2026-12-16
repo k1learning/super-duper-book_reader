@@ -222,3 +222,5 @@
   [data-theme='calm'] .home-greeting { font-size: 1.8rem; margin-bottom: var(--space-5); }
   [data-theme='cafe'] .home-greeting { font-size: 1.7rem; }
 }
+/* Icons that use the action colour would be yellow on yellow here. */
+[data-theme='neo'] .promise-list svg, [data-theme='neo'] .dropzone svg, [data-theme='neo'] .welcome svg { color: #000 !important; stroke: #000; }
