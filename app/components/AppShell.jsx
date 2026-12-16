@@ -15,7 +15,8 @@ const NAV = [
 function AccountMenu({ user, onOpenSettings, onSignOut }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
-  const initial = (user?.name || user?.email || '?').charAt(0).toUpperCase()
+  const shownName = user?.name || user?.accountName || ''
+  const initial = (shownName || user?.email || '?').charAt(0).toUpperCase()
 
   useEffect(() => {
     if (!open) return
@@ -36,7 +37,7 @@ function AccountMenu({ user, onOpenSettings, onSignOut }) {
         className="account-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Account: ${user?.name || user?.email || ''}`}
+        aria-label={`Account: ${shownName || user?.email || ''}`}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="avatar">
@@ -51,7 +52,7 @@ function AccountMenu({ user, onOpenSettings, onSignOut }) {
       {open && (
         <div className="menu" role="menu">
           <div className="menu-label">
-            {user?.name && <strong style={{ display: 'block', color: 'var(--color-text)' }}>{user.name}</strong>}
+            {shownName && <strong style={{ display: 'block', color: 'var(--color-text)' }}>{shownName}</strong>}
             {user?.email}
           </div>
           <button

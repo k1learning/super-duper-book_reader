@@ -274,12 +274,16 @@ export async function signOut({ removeLocalData = false } = {}) {
     // ignore
   }
   await getBrowserClient().auth.signOut()
-  if (removeLocalData) await clearAllCache()
+  if (removeLocalData) {
+    await clearAllCache()
+    forgetLocalDisplayName()
+  }
 }
 
 export async function deleteAllMyData() {
   await serverDeleteAllMyData()
   await clearAllCache()
+  forgetLocalDisplayName()
 }
 
 // ─── Mutations: optimistic + queue on failure ──────────────────────────────
@@ -470,21 +474,39 @@ export async function getPendingMutationCount() {
   return queue.length
 }
 
-// Save what the reader wants to be called (user_metadata.display_name).
-// Kept on this device too, so the greeting works even if the save fails or
-// the reader is offline; the server copy is retried on the next save.
+// What the reader wants to be called (user_metadata.display_name). A copy is
+// kept on this device, marked pending until the server has it, so the name
+// survives an offline or failed save and is sent again on the next visit.
+const nameKey = (userId) => `bookwise-display-name:${userId}`
+
 export async function saveDisplayName(userId, name) {
   try {
-    localStorage.setItem(`bookwise-display-name:${userId}`, name)
+    localStorage.setItem(nameKey(userId), JSON.stringify({ name, pending: true }))
   } catch {}
   const { error } = await getBrowserClient().auth.updateUser({ data: { display_name: name } })
   if (error) throw error
+  try {
+    localStorage.setItem(nameKey(userId), JSON.stringify({ name, pending: false }))
+  } catch {}
 }
 
+// Returns { name, pending } or null.
 export function getLocalDisplayName(userId) {
   try {
-    return localStorage.getItem(`bookwise-display-name:${userId}`)
+    const raw = localStorage.getItem(nameKey(userId))
+    if (raw == null) return null
+    const v = JSON.parse(raw)
+    return typeof v?.name === 'string' ? v : null
   } catch {
     return null
   }
+}
+
+function forgetLocalDisplayName() {
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith('bookwise-display-name:')) localStorage.removeItem(k)
+    }
+  } catch {}
 }

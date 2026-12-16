@@ -114,12 +114,14 @@ function App({ user, onRename }) {
 export default function HomeClient({ user: initialUser = null }) {
   const [user, setUser] = useState(initialUser)
 
-  // If the reader answered on this device but the server save didn't land
-  // (offline, flaky network), use the local answer and don't ask again.
+  // A name saved on this device that the server doesn't have yet (offline,
+  // flaky network): use it, and send it again in the background.
   useEffect(() => {
-    if (!initialUser || initialUser.nameAsked) return
+    if (!initialUser) return
     const local = getLocalDisplayName(initialUser.id)
-    if (local !== null) setUser((u) => ({ ...u, name: local, nameAsked: true }))
+    if (!local?.pending) return
+    setUser((u) => ({ ...u, name: local.name, nameAsked: true }))
+    saveDisplayName(initialUser.id, local.name).catch(() => {})
   }, [initialUser])
 
   const rename = useCallback(async (name) => {

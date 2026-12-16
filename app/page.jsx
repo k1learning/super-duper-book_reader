@@ -39,6 +39,8 @@ export default async function Home() {
               // Before they've answered, fall back to their sign-in name.
               name: typeof meta.display_name === 'string' ? meta.display_name : String(meta.full_name || meta.name || '').trim(),
               nameAsked: typeof meta.display_name === 'string',
+              // The name on the account itself (Google), for the account menu.
+              accountName: String(meta.full_name || meta.name || '').trim(),
               suggestedName: suggestedName(meta),
               avatarUrl: meta.avatar_url || meta.picture || '',
             }

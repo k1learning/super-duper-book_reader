@@ -586,3 +586,4 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 .theme-option[data-swatch='cafe'] .theme-swatch { background: linear-gradient(90deg, #f5ede3 0 40%, #c08552 40% 70%, #6f4426 70%); }
 .theme-option[data-swatch='library'] .theme-swatch { background: linear-gradient(90deg, #f2ede1 0 40%, #b08d57 40% 70%, #1f4d3a 70%); }
 .theme-option[data-swatch='calm'] .theme-swatch { background: linear-gradient(90deg, #f7f6f2 0 40%, #8aa4bb 40% 70%, #2f4b66 70%); }
+[data-theme='library'] .sidebar :focus-visible, [data-theme='library'] .tabbar :focus-visible { outline-color: #e9d9b5; }
