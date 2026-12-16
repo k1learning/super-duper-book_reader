@@ -1,7 +1,7 @@
 'use client'
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { deleteBooks, deleteNote as dbDeleteNote, getBooks, getLocalFileIndex, getRecentSessions } from '../lib/db'
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { classifyBooks, deleteBooks, deleteNote as dbDeleteNote, getBooks, getLocalFileIndex, getRecentSessions } from '../lib/db'
 import { getAllThumbs } from '../lib/cache'
 import { useToast } from './Toast'
 
@@ -38,6 +38,22 @@ export function LibraryProvider({ children }) {
       setStatus((prev) => (prev === 'ready' ? 'ready' : 'error'))
     }
   }, [])
+
+  // Sort books that have never been sorted into shelf sections (new books,
+  // and books added before sections existed). Each book is tried once per
+  // visit; the server skips any the reader sorted by hand.
+  const triedGenres = useRef(new Set())
+  useEffect(() => {
+    if (status !== 'ready') return
+    const todo = books.filter((b) => !b.genreSource && !triedGenres.current.has(b.id)).map((b) => b.id)
+    if (todo.length === 0) return
+    todo.forEach((id) => triedGenres.current.add(id))
+    ;(async () => {
+      let changed = 0
+      for (let i = 0; i < todo.length; i += 8) changed += await classifyBooks(todo.slice(i, i + 8))
+      if (changed > 0) refresh()
+    })()
+  }, [books, status, refresh])
 
   useEffect(() => {
     refresh()

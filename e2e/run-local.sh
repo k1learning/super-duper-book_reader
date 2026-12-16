@@ -16,4 +16,6 @@ for i in $(seq 1 60); do
   curl -sf -o /dev/null http://localhost:3000/login && break
   sleep 1
 done
+node --no-warnings e2e/genres.test.mjs
 node e2e/onboarding.e2e.cjs
+node e2e/genres.e2e.cjs

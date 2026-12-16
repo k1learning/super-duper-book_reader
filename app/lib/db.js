@@ -21,6 +21,7 @@ import {
   updateBookTotalPages as serverUpdateBookTotalPages,
   updateBooksStatus as serverUpdateBooksStatus,
 } from '../actions/books'
+import { classifyBooks as serverClassifyBooks } from '../actions/genres'
 import { addNote as serverAddNote, deleteNote as serverDeleteNote, updateNote as serverUpdateNote } from '../actions/notes'
 import { getSessions as serverGetSessions, saveSession as serverSaveSession } from '../actions/sessions'
 import {
@@ -331,6 +332,19 @@ export async function updateBookDetails(id, updates) {
   const fresh = await queueOrRun('updateBookDetails', { id, updates })
   if (fresh) await cacheBook(fresh)
   return fresh || optimistic
+}
+
+// Sorts books into shelf sections on the server. Online only, best effort:
+// a book that can't be sorted now is tried again on a later visit.
+export async function classifyBooks(ids, opts) {
+  if (!isOnline() || !ids?.length) return 0
+  try {
+    return await serverClassifyBooks(ids, opts)
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.warn('classifyBooks failed', err?.message || err)
+    return 0
+  }
 }
 
 export async function updateBookProgress(id, page) {

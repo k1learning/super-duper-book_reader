@@ -5,7 +5,7 @@ const meta = { full_name: 'Test Reader' }
 const USER = { id: '11111111-1111-4111-8111-111111111111', email: 'reader@example.com', aud: 'authenticated', role: 'authenticated', user_metadata: {} }
 const db = { books: [], notes: [], reading_sessions: [], canvas_notes: [] }
 const COLS = {
-  books: { user_id: null, title: null, author: null, cover_url: null, file_url: null, file_path: null, fingerprint: null, file_name: null, file_size: null, last_opened_at: null, total_pages: 0, current_page: 1, status: 'To Read', genres: [], rating: 0, review: null, format: 'Digital', saved: false, added_at: () => new Date().toISOString() },
+  books: { user_id: null, title: null, author: null, cover_url: null, file_url: null, file_path: null, fingerprint: null, file_name: null, file_size: null, last_opened_at: null, total_pages: 0, current_page: 1, status: 'To Read', genres: null, genre_source: null, rating: 0, review: null, format: 'Digital', saved: false, added_at: () => new Date().toISOString() },
   notes: { book_id: null, page: null, content: null, timestamp: () => new Date().toISOString() },
   reading_sessions: { user_id: null, book_id: null, started_at: null, ended_at: null, start_page: null, end_page: null, pages_read: 0, active_seconds: 0, created_at: () => new Date().toISOString() },
 }

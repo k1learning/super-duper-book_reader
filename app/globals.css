@@ -526,3 +526,9 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 .bold-toggle:hover { border-color: var(--color-border-strong, #cfc6b6); }
 .bold-toggle.on { background: #000; color: #ffd23f; border: 3px solid #000; box-shadow: 3px 3px 0 #ff6b9d; }
 @media (max-width: 767px) { .bold-toggle { padding: 0 10px; } }
+
+/* Genre sections on the shelf */
+.chip-count { opacity: 0.6; font-variant-numeric: tabular-nums; margin-left: 2px; }
+.genre-group + .genre-group { margin-top: var(--space-8); }
+.genre-group-title { display: flex; align-items: baseline; gap: var(--space-2); margin-bottom: var(--space-4); }
+.genre-picker { display: flex; flex-wrap: wrap; gap: var(--space-2); }

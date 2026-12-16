@@ -1,6 +1,7 @@
 'use server';
 
 import { requireUser } from '../lib/supabase-ssr/server';
+import { cleanGenres } from '../lib/genres';
 
 const BUCKET = 'book-files';
 const SIGNED_URL_TTL_SECONDS = 60 * 60 * 6; // 6 hours; PDFs are cached locally after first open.
@@ -52,6 +53,9 @@ function mapBook(book, signedUrl) {
     hasCloudCopy: Boolean(storagePathOf(book)),
     addedAt: book.added_at ? new Date(book.added_at).getTime() : Date.now(),
     lastOpenedAt: book.last_opened_at ? new Date(book.last_opened_at).getTime() : null,
+    genres: cleanGenres(book.genres),
+    // null: not sorted yet · 'auto': sorted by Bookwise · 'manual': picked by the reader
+    genreSource: book.genre_source || null,
   };
 }
 
@@ -219,6 +223,11 @@ export async function updateBookDetails(id, updates) {
   if (updates.status !== undefined) {
     if (!ALLOWED_STATUSES.includes(updates.status)) throw new Error('Invalid status');
     dbUpdates.status = updates.status;
+  }
+  if (updates.genres !== undefined) {
+    // Picked by hand: Bookwise never re-sorts this book.
+    dbUpdates.genres = cleanGenres(updates.genres);
+    dbUpdates.genre_source = 'manual';
   }
   if (updates.title !== undefined) {
     const title = String(updates.title || '').trim().slice(0, 300);

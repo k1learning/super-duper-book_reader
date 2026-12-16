@@ -22,7 +22,8 @@ create table if not exists public.books (
   total_pages integer default 0,
   current_page integer default 1,
   status text default 'To Read',
-  genres text[],
+  genres text[],   -- shelf sections, from the fixed list in app/lib/genres.js
+  genre_source text check (genre_source in ('auto', 'manual')), -- null: not sorted yet
   rating integer default 0,
   review text,
   format text default 'Digital',
