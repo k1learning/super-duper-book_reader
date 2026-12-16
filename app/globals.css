@@ -587,3 +587,25 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 .theme-option[data-swatch='library'] .theme-swatch { background: linear-gradient(90deg, #f2ede1 0 40%, #b08d57 40% 70%, #1f4d3a 70%); }
 .theme-option[data-swatch='calm'] .theme-swatch { background: linear-gradient(90deg, #f7f6f2 0 40%, #8aa4bb 40% 70%, #2f4b66 70%); }
 [data-theme='library'] .sidebar :focus-visible, [data-theme='library'] .tabbar :focus-visible { outline-color: #e9d9b5; }
+
+/* Theme preview page (/themes) */
+.theme-preview-bar {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; flex-shrink: 0;
+  padding: var(--space-2) var(--space-4); background: var(--color-text); color: var(--color-bg);
+}
+.theme-preview-bar .chip { background: transparent; color: var(--color-bg); border-color: rgba(255, 255, 255, 0.35); }
+.theme-preview-bar .chip[aria-pressed='true'] { background: var(--color-bg); color: var(--color-text); }
+.theme-preview-bar .caption { color: inherit; opacity: 0.8; }
+.theme-preview-bar + .app .tabbar { display: none; }
+
+/* Make each theme recognisable at a glance, including sign-in. */
+[data-theme='cafe'] .sidebar, [data-theme='cafe'] .tabbar { background: #efe3d4; border-color: #e2d3c0; }
+[data-theme='cafe'] .topbar { background: #fffaf4; }
+[data-theme='cafe'] .auth-page { background: radial-gradient(circle at 50% 0%, #f6e6d4 0%, #f5ede3 45%, #ead9c4 100%); }
+[data-theme='library'] .auth-page { background: #1f4d3a; }
+[data-theme='library'] .auth-page .auth-brand, [data-theme='library'] .auth-page .auth-brand p, [data-theme='library'] .auth-page .wordmark { color: #f2ede1; }
+[data-theme='library'] .auth-page .logo-mark { background: #b08d57; }
+[data-theme='library'] .auth-card { border-top: 4px solid #b08d57; }
+[data-theme='calm'] .sidebar, [data-theme='calm'] .topbar { background: var(--color-bg); }
+[data-theme='calm'] .auth-card { box-shadow: none; }
+.wordmark, .auth-card h1 { font-family: var(--font-heading); }
