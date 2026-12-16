@@ -4,7 +4,8 @@ import './polyfill'
 import React, { useCallback, useEffect, useState } from 'react'
 import dynamic from 'next/dynamic'
 import { useRouter } from 'next/navigation'
-import { ensureCacheBelongsTo, signOut } from './lib/db'
+import { ensureCacheBelongsTo, getLocalDisplayName, saveDisplayName, signOut } from './lib/db'
+import NameStep from './components/NameStep'
 import AppShell from './components/AppShell'
 import HomeView from './components/Home'
 import Shelf from './components/Shelf'
@@ -54,7 +55,7 @@ function useViewHistory() {
   return { route, push, back, replace: setRoute }
 }
 
-function App({ user }) {
+function App({ user, onRename }) {
   const router = useRouter()
   const { route, push, back } = useViewHistory()
   const [adding, setAdding] = useState(false)
@@ -89,7 +90,7 @@ function App({ user }) {
         onSignOut={() => handleSignOut()}
         user={user}
       >
-        {route.view === 'home' && <HomeView onRead={read} onOpenDetail={openDetail} onNavigate={navigate} />}
+        {route.view === 'home' && <HomeView name={user?.name} onRead={read} onOpenDetail={openDetail} onNavigate={navigate} />}
         {route.view === 'shelf' && <Shelf onRead={read} onOpenDetail={openDetail} onAdd={() => setAdding(true)} />}
         {route.view === 'notes' && <NotesPage onReadAt={(bookId, page) => read(bookId, page)} />}
         {route.view === 'detail' && (
@@ -105,12 +106,35 @@ function App({ user }) {
         <ReaderView key={`${route.bookId}:${route.page || ''}`} bookId={route.bookId} initialPage={route.page} onClose={back} />
       )}
       {adding && <AddPdfsDialog onClose={closeAdd} />}
-      {settingsOpen && <SettingsDialog user={user} onClose={() => setSettingsOpen(false)} onSignOut={handleSignOut} />}
+      {settingsOpen && <SettingsDialog user={user} onRename={onRename} onClose={() => setSettingsOpen(false)} onSignOut={handleSignOut} />}
     </ImportProvider>
   )
 }
 
-export default function HomeClient({ user = null }) {
+export default function HomeClient({ user: initialUser = null }) {
+  const [user, setUser] = useState(initialUser)
+
+  // A name saved on this device that the server doesn't have yet (offline,
+  // flaky network): use it, and send it again in the background.
+  useEffect(() => {
+    if (!initialUser) return
+    const local = getLocalDisplayName(initialUser.id)
+    if (!local?.pending) return
+    setUser((u) => ({ ...u, name: local.name, nameAsked: true }))
+    saveDisplayName(initialUser.id, local.name).catch(() => {})
+  }, [initialUser])
+
+  const rename = useCallback(async (name) => {
+    setUser((u) => ({ ...u, name, nameAsked: true }))
+    try {
+      await saveDisplayName(initialUser?.id, name)
+      return true
+    } catch (err) {
+      console.warn('[Bookwise] Could not save name:', err?.message || err)
+      return false
+    }
+  }, [initialUser?.id])
+
   // Don't show anything until the on-device data is confirmed to belong to
   // this account (it may hold another account's data on a shared browser).
   const [cacheReady, setCacheReady] = useState(!user)
@@ -129,11 +153,12 @@ export default function HomeClient({ user = null }) {
   }, [user?.id])
 
   if (!cacheReady) return null
+  if (user && !user.nameAsked) return <NameStep suggested={user.suggestedName} onSave={rename} />
 
   return (
     <ToastProvider>
       <LibraryProvider>
-        <App user={user} />
+        <App user={user} onRename={rename} />
       </LibraryProvider>
     </ToastProvider>
   )

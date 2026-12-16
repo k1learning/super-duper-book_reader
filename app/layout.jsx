@@ -1,5 +1,7 @@
 import './polyfill'
 import './globals.css'
+import './themes.css'
+import { THEME_SCRIPT } from './lib/theme'
 
 export const metadata = {
   title: 'Bookwise',
@@ -17,6 +19,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link

@@ -1,7 +1,18 @@
 import { NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 
-const PUBLIC_PATHS = ['/login', '/auth/callback', '/reset-password']
+const PUBLIC_PATHS = ['/login', '/auth/callback', '/reset-password', '/themes']
+
+// Keep ?theme= and ?layout= across sign-in redirects, so a preview link
+// still shows the theme it names.
+function keepAppearance(from, to) {
+  to.search = ''
+  for (const k of ['theme', 'layout']) {
+    const v = from.searchParams.get(k)
+    if (v) to.searchParams.set(k, v)
+  }
+  return to
+}
 
 export async function middleware(request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -37,14 +48,14 @@ export async function middleware(request) {
   if (!user && !isPublic) {
     const loginUrl = request.nextUrl.clone()
     loginUrl.pathname = '/login'
-    loginUrl.search = ''
+    keepAppearance(request.nextUrl, loginUrl)
     return NextResponse.redirect(loginUrl)
   }
 
   if (user && pathname === '/login') {
     const homeUrl = request.nextUrl.clone()
     homeUrl.pathname = '/'
-    homeUrl.search = ''
+    keepAppearance(request.nextUrl, homeUrl)
     return NextResponse.redirect(homeUrl)
   }
 

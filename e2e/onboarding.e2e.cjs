@@ -38,6 +38,7 @@ function check(ok, label) {
 }
 
 async function resetDb() {
+  await fetch(`${MOCK}/__meta`, { method: 'POST', body: JSON.stringify({ full_name: 'Test Reader' }) })
   await fetch(`${MOCK}/__set`, {
     method: 'POST',
     body: JSON.stringify({ books: [], notes: [], reading_sessions: [] }),
@@ -64,7 +65,18 @@ async function run(name, { older = false, viewport = { width: 1280, height: 800 
 
   try {
     await page.goto(BASE + '/', { waitUntil: 'networkidle' })
-    await page.getByText('Welcome to Bookwise').waitFor({ timeout: 15000 })
+    // 0. A new reader is asked what to call them, prefilled from sign-in.
+    const nameInput = page.getByLabel('Your name')
+    await nameInput.waitFor({ timeout: 15000 })
+    check((await nameInput.inputValue()) === 'Test', 'name step is prefilled with the first name from sign-in')
+    await nameInput.fill('Maya')
+    await page.getByRole('button', { name: 'Continue' }).click()
+    await page.getByText('Welcome to Bookwise, Maya').waitFor({ timeout: 15000 })
+    check(true, 'the welcome screen greets the reader by name')
+    // The name is saved to the account, so a reload doesn't ask again.
+    await page.reload({ waitUntil: 'networkidle' })
+    await page.getByText('Welcome to Bookwise, Maya').waitFor({ timeout: 15000 })
+    check(!(await page.getByLabel('Your name').count()), 'the name step is not shown again after reload')
 
     // 1. Add a whole folder, the way the user did.
     await page.setInputFiles('input[webkitdirectory]', LIBRARY)
@@ -113,6 +125,12 @@ async function run(name, { older = false, viewport = { width: 1280, height: 800 
       .catch(() => false)
     check(rendered, 'the reader renders the first page')
     check(!(await page.getByText('Something went wrong').count()), 'the reader shows no error')
+
+    // 6. Back on Home, the greeting uses the name.
+    await page.locator('.reader').getByRole('button', { name: 'Back' }).click()
+    await page.getByRole('button', { name: 'Home' }).first().click()
+    const greeting = await page.locator('.home-greeting').textContent({ timeout: 15000 }).catch(() => '')
+    check(/^Good (morning|afternoon|evening), Maya$/.test(greeting), `Home greets by name (${greeting || (await page.locator('body').innerText()).slice(0, 400).replace(/\n/g, ' | ')})`)
     check(pageErrors.length === 0, `no uncaught page errors${pageErrors.length ? ': ' + pageErrors.join(' | ') : ''}`)
   } catch (err) {
     check(false, `run crashed: ${err.message.split('\n')[0]}`)

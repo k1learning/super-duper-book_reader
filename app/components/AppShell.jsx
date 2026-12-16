@@ -1,7 +1,8 @@
 'use client'
 
 import React, { useEffect, useRef, useState } from 'react'
-import { Home, Library, LogOut, NotebookPen, Plus, Settings } from 'lucide-react'
+import { Home, Library, LogOut, NotebookPen, Plus, Settings, Zap } from 'lucide-react'
+import { isBold, toggleBold } from '../lib/theme'
 import { getPendingMutationCount, startSyncListener } from '../lib/db'
 import { useLibrary } from './LibraryContext'
 import { LogoMark, Wordmark } from './Brand'
@@ -15,7 +16,8 @@ const NAV = [
 function AccountMenu({ user, onOpenSettings, onSignOut }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
-  const initial = (user?.name || user?.email || '?').charAt(0).toUpperCase()
+  const shownName = user?.name || user?.accountName || ''
+  const initial = (shownName || user?.email || '?').charAt(0).toUpperCase()
 
   useEffect(() => {
     if (!open) return
@@ -36,7 +38,7 @@ function AccountMenu({ user, onOpenSettings, onSignOut }) {
         className="account-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Account: ${user?.name || user?.email || ''}`}
+        aria-label={`Account: ${shownName || user?.email || ''}`}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="avatar">
@@ -51,7 +53,7 @@ function AccountMenu({ user, onOpenSettings, onSignOut }) {
       {open && (
         <div className="menu" role="menu">
           <div className="menu-label">
-            {user?.name && <strong style={{ display: 'block', color: 'var(--color-text)' }}>{user.name}</strong>}
+            {shownName && <strong style={{ display: 'block', color: 'var(--color-text)' }}>{shownName}</strong>}
             {user?.email}
           </div>
           <button
@@ -71,6 +73,29 @@ function AccountMenu({ user, onOpenSettings, onSignOut }) {
         </div>
       )}
     </div>
+  )
+}
+
+// A visible one-tap switch to the bold (neobrutalism) theme and back.
+function BoldToggle() {
+  const [bold, setBold] = useState(false)
+  useEffect(() => {
+    setBold(isBold())
+    const sync = () => setBold(isBold())
+    window.addEventListener('bookwise-theme', sync)
+    return () => window.removeEventListener('bookwise-theme', sync)
+  }, [])
+  return (
+    <button
+      type="button"
+      className={`bold-toggle${bold ? ' on' : ''}`}
+      aria-pressed={bold}
+      title={bold ? 'Back to your usual theme' : 'Switch to bold, bright colours'}
+      onClick={() => setBold(toggleBold())}
+    >
+      <Zap size={16} aria-hidden />
+      <span className="bold-label">Bold</span>
+    </button>
   )
 }
 
@@ -130,6 +155,7 @@ export default function AppShell({ view, onNavigate, onAdd, onOpenSettings, onSi
         <header className="topbar">
           <Wordmark />
           <div className="topbar-spacer" />
+          <BoldToggle />
           <button type="button" className="btn btn-primary" onClick={onAdd} aria-label="Add PDFs">
             <Plus size={18} aria-hidden />
             <span className="add-label">Add PDFs</span>

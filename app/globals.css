@@ -38,6 +38,7 @@
 
   --font-sans: 'Outfit', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --font-serif: Georgia, 'Times New Roman', serif;
+  --font-heading: var(--font-sans);
   --text-h1: 1.75rem;
   --text-h2: 1.375rem;
   --text-h3: 1.125rem;
@@ -215,7 +216,7 @@ button { cursor: pointer; }
   padding: 6px 14px; border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface);
   color: var(--color-text); font-size: var(--text-meta); font-weight: 600;
 }
-.chip:hover { border-color: #cfc6b6; }
+.chip:hover { border-color: var(--color-border-strong, #cfc6b6); }
 .chip[aria-pressed='true'] { background: var(--color-text); color: #fff; border-color: var(--color-text); }
 
 /* ── Home ─────────────────────────────────────────────────────────────── */
@@ -226,7 +227,8 @@ button { cursor: pointer; }
 .resume-eyebrow { font-size: var(--text-caption); font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-light); }
 .resume-headline { font-size: 1.5rem; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; }
 .resume-headline em { font-family: var(--font-serif); font-style: italic; font-weight: 600; }
-.resume-card.comeback { background: linear-gradient(135deg, #fff 0%, var(--color-accent-soft) 100%); }
+.resume-card.comeback { background: linear-gradient(135deg, var(--color-surface) 0%, var(--color-accent-soft) 100%); }
+.home-greeting { font-family: var(--font-heading); font-size: var(--text-h1); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; margin-bottom: var(--space-5); }
 
 .week-card { padding: var(--space-6); display: flex; flex-direction: column; gap: var(--space-4); }
 .week-dots { display: flex; justify-content: space-between; gap: var(--space-2); }
@@ -462,3 +464,65 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
 @media (max-width: 767px) {
   .import-panel { right: 16px; left: 16px; width: auto; bottom: calc(var(--tabbar-height) + 12px); }
 }
+
+/* ── Home layout variants ─────────────────────────────────────────────────
+   "split" (control): resume card and This week side by side.
+   "focus": one column; the book you're reading is the hero, This week
+   becomes a slim strip under it.                                        */
+[data-layout='focus'] .page:has(> .home-grid) { max-width: 880px; }
+[data-layout='focus'] .home-grid { grid-template-columns: 1fr; gap: var(--space-4); }
+[data-layout='focus'] .resume-card { padding: var(--space-8); gap: var(--space-8); }
+[data-layout='focus'] .resume-card .cover { width: 150px; }
+[data-layout='focus'] .resume-headline { font-size: 1.75rem; }
+[data-layout='focus'] .week-card { flex-direction: row; align-items: center; flex-wrap: wrap; gap: var(--space-4) var(--space-8); padding: var(--space-4) var(--space-6); box-shadow: none; }
+[data-layout='focus'] .week-card .section-head { flex-direction: column; align-items: flex-start; gap: 0; }
+[data-layout='focus'] .week-dots { gap: var(--space-3); }
+[data-layout='focus'] .week-dot { width: 16px; height: 16px; }
+[data-layout='focus'] .week-stats { flex: 1; min-width: 240px; }
+[data-layout='focus'] .week-stat strong { font-size: 1.05rem; }
+@media (max-width: 767px) {
+  [data-layout='focus'] .resume-card { padding: var(--space-5); gap: var(--space-4); flex-direction: column; align-items: flex-start; }
+  [data-layout='focus'] .resume-card .cover { width: 120px; }
+  [data-layout='focus'] .resume-headline { font-size: 1.35rem; }
+  [data-layout='focus'] .resume-body { width: 100%; }
+  [data-layout='focus'] .resume-card .btn-lg { width: 100%; }
+  [data-layout='focus'] .week-card { padding: var(--space-4); }
+}
+@media (max-width: 767px) {
+  .home-greeting { font-size: 1.4rem; margin-bottom: var(--space-4); }
+}
+/* Settings › Appearance */
+.theme-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.theme-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left;
+  padding: var(--space-3); border-radius: var(--radius-md); border: 1px solid var(--color-border); background: var(--color-surface);
+}
+.theme-option[aria-checked='true'] { border-color: var(--color-action); box-shadow: 0 0 0 1px var(--color-action); }
+.theme-swatch { width: 100%; height: 28px; border-radius: var(--radius-sm); margin-bottom: 6px; border: 1px solid rgba(0, 0, 0, 0.08); }
+.theme-option[data-swatch='classic'] .theme-swatch { background: linear-gradient(90deg, #fbf7f0 0 40%, #ff7f50 40% 70%, #c2410c 70%); }
+.theme-option[data-swatch='cafe'] .theme-swatch { background: linear-gradient(90deg, #1e1511 0 45%, #d9a066 45% 70%, #f3e6d3 70%); }
+.theme-option[data-swatch='library'] .theme-swatch { background: linear-gradient(90deg, #f2ede1 0 40%, #b08d57 40% 70%, #1f4d3a 70%); }
+.theme-option[data-swatch='calm'] .theme-swatch { background: linear-gradient(90deg, #faf9f5 0 60%, #1c1c1c 60%); }
+.theme-option[data-swatch='neo'] .theme-swatch { background: linear-gradient(90deg, #fff4d6 0 35%, #ffd23f 35% 55%, #ff6b9d 55% 75%, #5b8cff 75%); border: 2px solid #000; }
+
+/* Theme preview page (/themes) */
+.theme-preview-bar {
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; flex-shrink: 0;
+  padding: var(--space-2) var(--space-4); background: var(--color-text); color: var(--color-bg);
+}
+.theme-preview-bar .chip { background: transparent; color: var(--color-bg); border-color: rgba(255, 255, 255, 0.35); }
+.theme-preview-bar .chip[aria-pressed='true'] { background: var(--color-bg); color: var(--color-text); }
+.theme-preview-bar .caption { color: inherit; opacity: 0.8; }
+.theme-preview-bar + .app .tabbar { display: none; }
+
+.wordmark, .auth-card h1 { font-family: var(--font-heading); }
+
+/* Bold mode toggle (top bar) */
+.bold-toggle {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 var(--space-3);
+  border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-text);
+  font-size: var(--text-meta); font-weight: 700;
+}
+.bold-toggle:hover { border-color: var(--color-border-strong, #cfc6b6); }
+.bold-toggle.on { background: #000; color: #ffd23f; border: 3px solid #000; box-shadow: 3px 3px 0 #ff6b9d; }
+@media (max-width: 767px) { .bold-toggle { padding: 0 10px; } }
