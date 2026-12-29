@@ -76,7 +76,7 @@ async function scenario(name, viewport, fn) {
   await fetch(`${MOCK}/__meta`, { method: 'POST', body: JSON.stringify({ full_name: 'Test Reader', display_name: 'Maya' }) })
   await fetch(`${MOCK}/__set`, { method: 'POST', body: JSON.stringify({ books: [], notes: [], reading_sessions: [] }) })
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
-  const context = await browser.newContext({ viewport })
+  const context = await browser.newContext({ viewport, hasTouch: viewport.width < 500 })
   await context.addCookies([{ ...cookie, domain: new URL(BASE).hostname }])
   const page = await context.newPage()
   const pageErrors = []
@@ -232,6 +232,26 @@ const atTop = (page, n) =>
     check((await until(() => atTop(page, 40))) && (await shown(page)) === 40, 'clicking a Book opens the page it starts on')
     check(/Chapter I: Of An Educational/.test(await page.locator('.reader-title').innerText()), 'the header names the chapter being read')
 
+    // The markers themselves: click one (a few pixels off is fine) to go there.
+    const clickMark = async (n, dx = 0) => {
+      const t = await page.locator('.tick').nth(n).boundingBox()
+      await page.mouse.move(t.x + t.width / 2 + dx, t.y + t.height / 2)
+      if (n === 2) check(/^Chapter II: The Man From Somewhere · Page 20$/.test(await page.locator('.tick-label').innerText()), 'pointing at a marker names it')
+      await page.mouse.down()
+      await page.mouse.up()
+    }
+    await clickMark(2, 4)
+    check((await until(() => atTop(page, 20))) && (await shown(page)) === 20, 'clicking a chapter marker opens its page')
+    await clickMark(3)
+    check((await until(() => atTop(page, 40))) && (await shown(page)) === 40, 'clicking a Book marker opens its page')
+    await page.keyboard.press('ArrowRight')
+    check(await until(async () => (await shown(page)) === 41), 'arrow keys work after clicking a marker')
+    await page.locator('#page-slider').focus()
+    await page.locator('#page-slider').click({ position: { x: 8, y: 8 } })
+    check(await until(async () => (await shown(page)) <= 2), 'the bar itself still works as before')
+    await clickMark(3)
+    await until(() => atTop(page, 40))
+
     await page.getByRole('button', { name: 'Important: Chapter II: Still Educational' }).click()
     check((await page.locator('.tick.starred').count()) === 1, 'starring a chapter highlights its tick')
     await topBox(page).fill('70')
@@ -268,6 +288,12 @@ const atTop = (page, n) =>
     check((await page.locator('.contents-row.book').innerText()).includes('Part two') && (await page.locator('.tick.book').count()) === 1, 'a Book can be marked by hand')
     await shot(page, 'contents-phone.png')
     await page.getByRole('button', { name: 'Close contents' }).click()
+    await topBox(page).fill('25')
+    await page.keyboard.press('Enter')
+    await until(() => atTop(page, 25))
+    const mark = await page.locator('.tick.book').boundingBox()
+    await page.touchscreen.tap(mark.x + 12, mark.y + 2)
+    check((await until(() => atTop(page, 12))) && (await shown(page)) === 12, 'tapping near a marker opens its page')
     const width = await page.evaluate(() => document.documentElement.scrollWidth)
     check(width <= 390, 'nothing runs off the screen')
     await shot(page, 'reader-phone.png')

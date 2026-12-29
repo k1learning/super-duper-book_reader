@@ -111,6 +111,7 @@ export default function ReaderView({ bookId, initialPage, onClose }) {
   const [notesOpen, setNotesOpen] = useState(false)
   const [contentsOpen, setContentsOpen] = useState(false)
   const [hoverPage, setHoverPage] = useState(null) // page under the pointer on the slider
+  const [hoverMark, setHoverMark] = useState(null) // marker under the pointer
   const [barHidden, setBarHidden] = useState(false)
   const [snapshot, setSnapshot] = useState(null)
   const [snapshotDone, setSnapshotDone] = useState(false)
@@ -367,6 +368,23 @@ export default function ReaderView({ bookId, initialPage, onClose }) {
 
   const focusPages = () => scrollerRef.current?.focus({ preventScroll: true })
 
+  // Where a page sits along the bottom bar, and the marker nearest a click.
+  const barPercent = (p) => (numPages > 1 ? ((p - 1) / (numPages - 1)) * 100 : 0)
+  const markNear = (e) => {
+    const box = e.currentTarget.querySelector('.reader-ticks-scale') || e.currentTarget
+    const { left, width } = box.getBoundingClientRect()
+    let best = null
+    let bestGap = e.nativeEvent.pointerType === 'touch' ? 24 : 10
+    for (const m of contents.marks) {
+      const gap = Math.abs(e.clientX - (left + (barPercent(m.page) / 100) * width))
+      if (gap < bestGap) {
+        best = m
+        bestGap = gap
+      }
+    }
+    return best
+  }
+
   const sessionSeconds = useReadingSession(book?.id, page, Boolean(numPages))
 
   const contents = useMarks(book?.id, pdf)
@@ -582,28 +600,50 @@ export default function ReaderView({ bookId, initialPage, onClose }) {
           </button>
           <label htmlFor="page-slider" className="sr-only">Page</label>
           <div
-            className="reader-slider"
+            className={`reader-slider${contents.marks.length ? ' marked' : ''}`}
             onPointerMove={(e) => {
               if (e.pointerType === 'touch') return
               const box = e.currentTarget.getBoundingClientRect()
               const at = (e.clientX - box.left - 8) / Math.max(1, box.width - 16)
               setHoverPage(Math.round(1 + Math.min(1, Math.max(0, at)) * (numPages - 1)))
+              setHoverMark(e.target.closest('.reader-ticks') ? markNear(e) : null)
             }}
-            onPointerLeave={() => setHoverPage(null)}
+            onPointerLeave={() => {
+              setHoverPage(null)
+              setHoverMark(null)
+            }}
           >
-            <div className="reader-ticks" aria-hidden>
-              {contents.marks.map((m) => (
-                <span
-                  key={m.key}
-                  className={`tick ${m.kind}${m.starred ? ' starred' : ''}`}
-                  style={{ left: `${numPages > 1 ? ((m.page - 1) / (numPages - 1)) * 100 : 0}%` }}
-                />
-              ))}
-              {hoverPage !== null && (
-                <span className="tick-label" style={{ left: `${numPages > 1 ? ((hoverPage - 1) / (numPages - 1)) * 100 : 0}%` }}>
-                  {[hoverPlace.book?.title, hoverPlace.chapter?.title, `Page ${hoverPage}`].filter(Boolean).join(' · ')}
-                </span>
-              )}
+            {/* Clicking a marker opens its page. Markers can sit a few pixels
+                apart, so the click goes to the nearest one. Hidden from screen
+                readers: the Contents list has the same links. */}
+            <div
+              className="reader-ticks"
+              aria-hidden
+              style={{ cursor: hoverMark ? 'pointer' : 'default' }}
+              onClick={(e) => {
+                const mark = markNear(e)
+                if (!mark) return
+                jumpTo(mark.page)
+                focusPages()
+              }}
+            >
+              <div className="reader-ticks-scale">
+                {contents.marks.map((m) => (
+                  <span
+                    key={m.key}
+                    className={`tick ${m.kind}${m.starred ? ' starred' : ''}${m.key === hoverMark?.key ? ' hot' : ''}`}
+                    style={{ left: `${barPercent(m.page)}%` }}
+                  />
+                ))}
+                {hoverPage !== null && (
+                  <span className="tick-label" style={{ left: `${barPercent(hoverMark?.page || hoverPage)}%` }}>
+                    {(hoverMark
+                      ? [hoverMark.title, `Page ${hoverMark.page}`]
+                      : [hoverPlace.book?.title, hoverPlace.chapter?.title, `Page ${hoverPage}`]
+                    ).filter(Boolean).join(' · ')}
+                  </span>
+                )}
+              </div>
             </div>
             <input
               id="page-slider"
