@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, ChevronDown, ChevronUp, FolderOpen, Loader2, Upload, X } from 'lucide-react'
 import { addPdfFile } from '../lib/db'
-import { LARGE_FILE_BYTES, formatBytes } from '../lib/localFiles'
+import { LARGE_FILE_BYTES, filesFromDrop, formatBytes } from '../lib/localFiles'
 import { useLibrary } from './LibraryContext'
 import Dialog from './Dialog'
 
@@ -30,6 +30,7 @@ export function ImportProvider({ onOpenBook, onShowShelf, children }) {
   const { refresh } = useLibrary()
   const [jobs, setJobs] = useState([])
   const [panelOpen, setPanelOpen] = useState(false)
+  const [batch, setBatch] = useState(0) // goes up each time files are added
   const queueRef = useRef([])
   const activeRef = useRef(0)
   const refreshTimer = useRef(null)
@@ -72,6 +73,7 @@ export function ImportProvider({ onOpenBook, onShowShelf, children }) {
         newJobs.push({ key: `${stamp}-skip`, name: all.length === 1 ? all[0].name : `${skipped} files`, state: 'error', message: 'Only PDF files can be added.' })
       }
       if (!newJobs.length) return
+      setBatch((n) => n + 1)
       // A finished batch is cleared when a new one starts.
       setJobs((list) => [...(list.every((j) => DONE_STATES.includes(j.state)) ? [] : list), ...newJobs])
       batchRef.current = { single: single || files.length === 1 }
@@ -124,8 +126,8 @@ export function ImportProvider({ onOpenBook, onShowShelf, children }) {
   }, [busy])
 
   const value = useMemo(
-    () => ({ jobs, total, finished, busy, summary, addFiles, addSample, clear: () => setJobs([]), panelOpen, setPanelOpen }),
-    [jobs, total, finished, busy, summary, addFiles, addSample, panelOpen]
+    () => ({ jobs, total, finished, busy, summary, addFiles, addSample, clear: () => setJobs([]), batch, panelOpen, setPanelOpen }),
+    [jobs, total, finished, busy, summary, addFiles, addSample, batch, panelOpen]
   )
 
   return (
@@ -261,12 +263,12 @@ function WindowDropTarget() {
     const overFn = (e) => hasFiles(e) && e.preventDefault()
     const drop = (e) => {
       if (!hasFiles(e)) return
-      e.preventDefault()
       depth.current = 0
       setOver(false)
-      // A drop zone on the page handles its own drop.
-      if (e.defaultPrevented && e.target.closest?.('.dropzone')) return
-      imp?.addFiles(e.dataTransfer.files)
+      // A drop zone on the page has already handled its own drop.
+      if (e.defaultPrevented) return
+      e.preventDefault()
+      filesFromDrop(e.dataTransfer).then((files) => imp?.addFiles(files))
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragleave', leave)
@@ -316,11 +318,11 @@ export function DropZone({ compact = false, showSample = false }) {
         if (depth.current === 0) setDragging(false)
       }}
       onDrop={(e) => {
+        // Not stopPropagation: the window overlay needs this event to close.
         e.preventDefault()
-        e.stopPropagation()
         depth.current = 0
         setDragging(false)
-        addFiles(e.dataTransfer.files)
+        filesFromDrop(e.dataTransfer).then((files) => addFiles(files))
       }}
     >
       {busy ? (
@@ -384,10 +386,10 @@ export function DropZone({ compact = false, showSample = false }) {
 // floating progress card takes over.
 export function AddPdfsDialog({ onClose }) {
   const imp = useImport()
-  const startedWith = useRef(imp.total)
+  const startedWith = useRef(imp.batch)
   useEffect(() => {
-    if (imp.total > startedWith.current) onClose()
-  }, [imp.total, onClose])
+    if (imp.batch !== startedWith.current) onClose()
+  }, [imp.batch, onClose])
   return (
     <Dialog title="Add PDFs" onClose={onClose}>
       <DropZone compact />

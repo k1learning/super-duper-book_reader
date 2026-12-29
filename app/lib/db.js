@@ -39,9 +39,11 @@ import {
   getQueuedMutations,
   isOnline,
   listLocalFiles,
+  moveBookId,
   patchCachedBook,
   putLocalFile,
   putThumb,
+  remapBookId,
   removeCachedBooks,
   removeLocalFile,
   removeMutation,
@@ -61,21 +63,59 @@ import { v4 as uuidv4 } from 'uuid'
 
 // ─── Books ──────────────────────────────────────────────────────────────────
 
-// Books the server knows about are the truth, but a book added offline
-// (still queued) must not disappear from the shelf on the next refresh.
-async function mergeWithPendingAdds(fresh) {
-  const queue = await getQueuedMutations()
-  const pendingIds = new Set(queue.filter((m) => m.kind === 'addBook').map((m) => m.args.id))
-  if (pendingIds.size === 0) return fresh
-  const cached = await getCachedBooks()
+// Books the server knows about are the truth, except for writes it hasn't
+// received yet: a book, note or page saved offline must not disappear from
+// the screen (or the cache) on the next refresh.
+function applyPending(books, queue) {
+  let out = books
+  const patch = (id, fn) => {
+    out = out.map((b) => (b.id === id ? { ...b, ...fn(b) } : b))
+  }
+  for (const { kind, args, queuedAt } of queue) {
+    if (kind === 'deleteBooks') out = out.filter((b) => !args.ids.includes(b.id))
+    else if (kind === 'markBookOpened') patch(args.id, (b) => ({ lastOpenedAt: Math.max(b.lastOpenedAt || 0, queuedAt || 0) }))
+    else if (kind === 'updateBookDetails') patch(args.id, () => args.updates)
+    else if (kind === 'updateBookProgress') patch(args.id, (b) => progressPatch(b, args.page, args))
+    else if (kind === 'updateBookTotalPages') patch(args.id, () => ({ totalPages: args.total }))
+    else if (kind === 'updateBooksStatus') args.ids.forEach((id) => patch(id, () => ({ status: args.status })))
+    else if (kind === 'addNote') {
+      patch(args.bookId, (b) => {
+        const notes = b.notes || []
+        if (notes.some((n) => n.id === args.id)) return {}
+        return { notes: [...notes, { id: args.id, page: args.page, content: args.content, timestamp: queuedAt || Date.now() }] }
+      })
+    } else if (kind === 'updateNote') {
+      patch(args.bookId, (b) => ({ notes: (b.notes || []).map((n) => (n.id === args.noteId ? { ...n, content: args.content } : n)) }))
+    } else if (kind === 'deleteNote') {
+      patch(args.bookId, (b) => ({ notes: (b.notes || []).filter((n) => n.id !== args.noteId) }))
+    }
+  }
+  return out
+}
+
+// Runs a server read and layers the unsent writes on top. The queue is read
+// on both sides of the request, because a write can be queued or sent while
+// it is in flight.
+async function readWithPending(read) {
+  const before = await getQueuedMutations()
+  const fresh = await read()
+  const after = await getQueuedMutations()
+  const seen = new Set(before.map((m) => m.id))
+  return { fresh, queue: [...before, ...after.filter((m) => !seen.has(m.id))], after }
+}
+
+async function fetchBooks() {
+  const { fresh, queue, after } = await readWithPending(serverGetBooks)
   const freshIds = new Set(fresh.map((b) => b.id))
-  return [...cached.filter((b) => pendingIds.has(b.id) && !freshIds.has(b.id)), ...fresh]
+  const pendingAdds = new Set(after.filter((m) => m.kind === 'addBook').map((m) => m.args.id))
+  const unsent = pendingAdds.size ? (await getCachedBooks()).filter((b) => pendingAdds.has(b.id) && !freshIds.has(b.id)) : []
+  return applyPending([...unsent, ...fresh], queue)
 }
 
 export async function getBooks() {
   if (isOnline()) {
     try {
-      const fresh = await mergeWithPendingAdds(await serverGetBooks())
+      const fresh = await fetchBooks()
       await cacheBooks(fresh)
       await setMeta('lastSync:books', Date.now())
       return fresh
@@ -95,10 +135,12 @@ export async function getBook(id) {
   if (!id) return null
   if (isOnline()) {
     try {
-      const fresh = await serverGetBook(id)
+      const { fresh, queue } = await readWithPending(() => serverGetBook(id))
       if (fresh) {
-        await cacheBook(fresh)
-        return fresh
+        const [book] = applyPending([fresh], queue)
+        if (!book) return null
+        await cacheBook(book)
+        return book
       }
     } catch (err) {
       // eslint-disable-next-line no-console
@@ -124,6 +166,26 @@ function withTimeout(promise, ms) {
   ])
 }
 
+// Storing a PDF fails when the disk (or the browser's share of it) is full.
+async function keepFile(bookId, file, info) {
+  try {
+    await putLocalFile(bookId, file, info)
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('[Bookwise] Could not store the file', err)
+    throw new Error(
+      err?.name === 'QuotaExceededError'
+        ? 'Not enough space in this browser. Remove some copies in Settings and try again.'
+        : "This browser couldn't store the file. Try again."
+    )
+  }
+}
+
+// Files are added two at a time, and a downloads folder often holds the same
+// PDF twice ("book.pdf", "book (1).pdf"). The second one waits for the first,
+// then finds it on the shelf.
+const addingByFingerprint = new Map()
+
 // Result: { status: 'added' | 'reconnected' | 'duplicate', book }
 // Throws an Error with a reader-friendly message on a bad file.
 export async function addPdfFile(file) {
@@ -137,13 +199,23 @@ export async function addPdfFile(file) {
   if (!(await looksLikePdf(file))) throw new Error("This doesn't look like a PDF, or it's damaged.")
 
   const fingerprint = await fingerprintFile(file)
+  const earlier = addingByFingerprint.get(fingerprint) || Promise.resolve()
+  const mine = earlier.catch(() => {}).then(() => addCheckedPdf(file, fingerprint))
+  addingByFingerprint.set(fingerprint, mine)
+  try {
+    return await mine
+  } finally {
+    if (addingByFingerprint.get(fingerprint) === mine) addingByFingerprint.delete(fingerprint)
+  }
+}
 
+async function addCheckedPdf(file, fingerprint) {
   // Already on the shelf (known on this device)?
   const known = (await getCachedBooks()).find((b) => b.fingerprint === fingerprint)
   if (known) {
     const local = await getLocalFile(known.id)
     if (local) return { status: 'duplicate', book: known }
-    await putLocalFile(known.id, file, { fingerprint })
+    await keepFile(known.id, file, { fingerprint })
     return { status: 'reconnected', book: known }
   }
 
@@ -169,6 +241,9 @@ export async function addPdfFile(file) {
     fileSize: file.size,
     totalPages: info.pages || 0,
   }
+
+  // The file first: a book without its PDF is no use on the shelf.
+  await keepFile(draft.id, file, { fingerprint })
 
   let book = null
   let status = 'added'
@@ -197,8 +272,8 @@ export async function addPdfFile(file) {
     }
   }
   const { duplicate, ...clean } = book
+  if (clean.id !== draft.id) await moveBookId(draft.id, clean.id)
   await cacheBook(clean)
-  await putLocalFile(clean.id, file, { fingerprint })
   if (info.thumb) await putThumb(clean.id, info.thumb)
   requestPersistentStorage()
   return { status, book: clean }
@@ -213,7 +288,7 @@ export async function reconnectFile(book, file, { force = false } = {}) {
   if (book.fingerprint && book.fingerprint !== fingerprint && !force) {
     return { ok: false, reason: 'different' }
   }
-  await putLocalFile(book.id, file, { fingerprint })
+  await keepFile(book.id, file, { fingerprint })
   if (book.fingerprint !== fingerprint) {
     await patchCachedBook(book.id, { fingerprint, fileName: file.name, fileSize: file.size })
     queueOrRun('setBookFingerprint', { id: book.id, fingerprint, fileName: file.name, fileSize: file.size })
@@ -295,7 +370,7 @@ const dispatchers = {
   markBookOpened: ({ id }) => serverMarkBookOpened(id),
   setBookFingerprint: ({ id, ...rest }) => serverSetBookFingerprint(id, rest),
   updateBookDetails: ({ id, updates }) => serverUpdateBookDetails(id, updates),
-  updateBookProgress: ({ id, page }) => serverUpdateBookProgress(id, page),
+  updateBookProgress: ({ id, page, reopen }) => serverUpdateBookProgress(id, page, { reopen }),
   updateBookTotalPages: ({ id, total }) => serverUpdateBookTotalPages(id, total),
   updateBooksStatus: ({ ids, status }) => serverUpdateBooksStatus(ids, status),
   addNote: ({ bookId, page, content, id }) => serverAddNote(bookId, page, content, id),
@@ -347,15 +422,19 @@ export async function classifyBooks(ids, opts) {
   }
 }
 
-export async function updateBookProgress(id, page) {
-  const book = await getCachedBook(id)
+// Mirrors updateBookProgress in actions/books.js.
+function progressPatch(book, page, { reopen = false } = {}) {
   const patch = { currentPage: page }
-  if (book) {
-    if (['To Read', 'Paused'].includes(book.status)) patch.status = 'In Progress'
-    if (book.totalPages > 0 && page >= book.totalPages) patch.status = 'Read'
-  }
-  await patchCachedBook(id, patch)
-  await queueOrRun('updateBookProgress', { id, page })
+  if (['To Read', 'Paused'].includes(book.status)) patch.status = 'In Progress'
+  if (reopen && book.status === 'Read' && page < book.totalPages) patch.status = 'In Progress'
+  if (book.totalPages > 0 && page >= book.totalPages) patch.status = 'Read'
+  return patch
+}
+
+export async function updateBookProgress(id, page, { reopen = false } = {}) {
+  const book = await getCachedBook(id)
+  if (book) await patchCachedBook(id, progressPatch(book, page, { reopen }))
+  await queueOrRun('updateBookProgress', { id, page, reopen })
 }
 
 export async function updateBookTotalPages(id, total) {
@@ -442,16 +521,24 @@ export async function flushQueue() {
   let failed = 0
   try {
     const queue = await getQueuedMutations()
+    const movedIds = new Map()
     for (const m of queue) {
       const dispatch = dispatchers[m.kind]
       if (!dispatch) {
         await removeMutation(m.id)
         continue
       }
+      const args = [...movedIds].reduce((a, [from, to]) => remapBookId(a, from, to), m.args)
       try {
-        await dispatch(m.args)
+        const result = await dispatch(args)
         await removeMutation(m.id)
-        if (m.kind === 'saveSession') await cacheSession({ ...m.args.session, pending: false })
+        if (m.kind === 'saveSession') await cacheSession({ ...args.session, pending: false })
+        // Already on the account from another device: the notes and progress
+        // queued behind this add belong to that book.
+        if (m.kind === 'addBook' && result?.duplicate && result.id !== args.id) {
+          movedIds.set(args.id, result.id)
+          await moveBookId(args.id, result.id)
+        }
         processed++
       } catch (err) {
         failed++
