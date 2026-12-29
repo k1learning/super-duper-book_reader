@@ -249,7 +249,9 @@ export async function updateBookDetails(id, updates) {
   return book;
 }
 
-export async function updateBookProgress(id, page) {
+// `reopen`: the reader reached the last page and then went back in the same
+// sitting, so a book marked finished goes back to In Progress.
+export async function updateBookProgress(id, page, { reopen = false } = {}) {
   const { supabase, user } = await requireUser();
   const { data: book, error: bookError } = await supabase
     .from('books')
@@ -263,6 +265,7 @@ export async function updateBookProgress(id, page) {
   const safePage = Math.max(1, Math.floor(Number(page) || 1));
   let status = book.status;
   if (status === 'To Read' || status === 'Paused' || status === 'Abandoned') status = 'In Progress';
+  if (reopen && status === 'Read' && safePage < book.total_pages) status = 'In Progress';
   if (book.total_pages > 0 && safePage >= book.total_pages) status = 'Read';
 
   const { error } = await supabase

@@ -17,5 +17,7 @@ for i in $(seq 1 60); do
   sleep 1
 done
 node --no-warnings e2e/genres.test.mjs
+node --no-warnings e2e/outline.test.mjs
 node e2e/onboarding.e2e.cjs
 node e2e/genres.e2e.cjs
+node e2e/reader.e2e.cjs

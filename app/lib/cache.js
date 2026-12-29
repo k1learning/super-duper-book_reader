@@ -84,6 +84,7 @@ export async function removeCachedBook(id) {
   await Promise.all(
     [STORES.books, STORES.files, STORES.thumbs, STORES.snapshots].map((s) => db.delete(s, id).catch(() => {}))
   )
+  await Promise.all([outlineKey(id), marksKey(id)].map((k) => db.delete(STORES.meta, k).catch(() => {})))
 }
 
 export async function removeCachedBooks(ids) {
@@ -229,6 +230,46 @@ export async function removeMutation(id) {
   if (!db) return
   await db.delete(STORES.mutations, id)
 }
+
+// A book added offline turned out to be on the account already, under
+// another id: move everything on this device over to that id.
+export async function moveBookId(from, to) {
+  const db = await getCacheDB()
+  if (!db || from === to) return
+  for (const store of [STORES.files, STORES.thumbs, STORES.snapshots]) {
+    const row = await db.get(store, from)
+    if (!row) continue
+    if (!(await db.get(store, to))) await db.put(store, { ...row, id: to })
+    await db.delete(store, from)
+  }
+  for (const key of [outlineKey, marksKey]) {
+    const value = await db.get(STORES.meta, key(from))
+    if (value === undefined) continue
+    if ((await db.get(STORES.meta, key(to))) === undefined) await db.put(STORES.meta, value, key(to))
+    await db.delete(STORES.meta, key(from))
+  }
+  await db.delete(STORES.books, from)
+  for (const s of await db.getAll(STORES.sessions)) {
+    if (s.bookId === from) await db.put(STORES.sessions, { ...s, bookId: to })
+  }
+  for (const m of await db.getAll(STORES.mutations)) {
+    if (m.kind !== 'addBook') await db.put(STORES.mutations, { ...m, args: remapBookId(m.args, from, to) })
+  }
+}
+
+export function remapBookId(args, from, to) {
+  const out = { ...args }
+  if (out.id === from) out.id = to
+  if (out.bookId === from) out.bookId = to
+  if (out.ids) out.ids = out.ids.map((id) => (id === from ? to : id))
+  if (out.session?.bookId === from) out.session = { ...out.session, bookId: to }
+  return out
+}
+
+// ─── Chapter marks (in the meta store, keyed by book) ─────────────────────
+
+export const outlineKey = (bookId) => `outline:${bookId}` // found in the PDF
+export const marksKey = (bookId) => `marks:${bookId}` // the reader's own
 
 // ─── Meta ───────────────────────────────────────────────────────────────────
 

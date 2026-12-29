@@ -27,7 +27,10 @@ export function ToastProvider({ children }) {
   const show = useCallback(
     (message, { actionLabel, onAction, onExpire, duration } = {}) => {
       const id = Math.random().toString(36).slice(2)
-      setToasts((list) => [...list.slice(-2), { id, message, actionLabel, onAction, onExpire }])
+      // Only three fit. One pushed out early still has to finish its work
+      // (a delete with Undo runs when its toast goes away).
+      toastsRef.current.slice(0, -2).forEach((t) => dismiss(t.id, { expired: true }))
+      setToasts((list) => [...list, { id, message, actionLabel, onAction, onExpire }])
       const ms = duration ?? (actionLabel ? 6000 : 3500)
       timers.current.set(id, setTimeout(() => dismiss(id, { expired: true }), ms))
       return id

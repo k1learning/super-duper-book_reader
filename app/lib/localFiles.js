@@ -30,6 +30,34 @@ export async function looksLikePdf(file) {
   return text.includes('%PDF-')
 }
 
+// The files in a drop, including everything inside dropped folders (which
+// `dataTransfer.files` only lists as an unreadable entry with no type).
+// Entries must be collected before the first await: the browser empties the
+// DataTransfer as soon as the drop event is over.
+export async function filesFromDrop(dataTransfer) {
+  const plain = Array.from(dataTransfer.files || [])
+  const entries = Array.from(dataTransfer.items || [])
+    .map((item) => item.webkitGetAsEntry?.())
+    .filter(Boolean)
+  if (!entries.some((e) => e.isDirectory)) return plain
+  const out = []
+  const walk = async (entry) => {
+    if (entry.isFile) {
+      out.push(await new Promise((resolve, reject) => entry.file(resolve, reject)))
+      return
+    }
+    const reader = entry.createReader()
+    // readEntries returns at most 100 at a time; an empty batch is the end.
+    for (;;) {
+      const batch = await new Promise((resolve, reject) => reader.readEntries(resolve, reject))
+      if (!batch.length) return
+      for (const child of batch) await walk(child).catch(() => {})
+    }
+  }
+  for (const entry of entries) await walk(entry).catch(() => {})
+  return out
+}
+
 function toHex(buffer) {
   return Array.from(new Uint8Array(buffer))
     .map((b) => b.toString(16).padStart(2, '0'))
