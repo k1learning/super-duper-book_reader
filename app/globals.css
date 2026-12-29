@@ -349,16 +349,19 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
   flex-shrink: 0; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4);
   border-top: 1px solid rgba(255, 255, 255, 0.08); transition: transform 0.2s ease;
 }
-.reader-slider { position: relative; flex: 1; min-width: 60px; display: flex; align-items: center; min-height: 40px; }
-.reader-ticks { position: absolute; left: 8px; right: 8px; top: 0; bottom: 0; pointer-events: none; z-index: 1; }
-.tick { position: absolute; top: 4px; width: 2px; height: 7px; margin-left: -1px; border-radius: 1px; background: rgba(255, 255, 255, 0.55); }
-.tick.book { top: 1px; width: 4px; height: 11px; margin-left: -2px; background: #fff; }
+.reader-slider { position: relative; flex: 1; min-width: 60px; display: flex; flex-direction: column; justify-content: center; min-height: 40px; }
+.reader-ticks { height: 0; padding: 0 8px; }
+.reader-slider.marked .reader-ticks { height: 22px; }
+.reader-ticks-scale { position: relative; height: 100%; pointer-events: none; }
+.tick { position: absolute; bottom: 2px; width: 2px; height: 9px; margin-left: -1px; border-radius: 1px; background: rgba(255, 255, 255, 0.55); }
+.tick.book { width: 4px; height: 16px; margin-left: -2px; background: #fff; }
 .tick.starred { background: #fbbf24; }
+.tick.hot { background: var(--color-accent); transform: scale(1.6, 1.15); transform-origin: bottom; }
 .tick-label {
   position: absolute; bottom: calc(100% + 4px); transform: translateX(-50%); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding: 4px 10px; border-radius: 6px; background: #111827; color: #fff; font-size: var(--text-caption); box-shadow: var(--shadow-md);
 }
-.reader-bar input[type='range'] { flex: 1; accent-color: var(--color-accent); min-width: 60px; }
+.reader-bar input[type='range'] { width: 100%; margin: 0; accent-color: var(--color-accent); min-width: 60px; }
 .reader-bar .icon-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.1); }
 .reader-bar-group { display: flex; align-items: center; gap: 2px; }
 .page-jump {
@@ -462,6 +465,11 @@ mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; 
   .auth-card { padding: var(--space-6); }
   .reader-btn .reader-btn-label { display: none; }
   .reader-bar { padding: var(--space-2); gap: var(--space-2); }
+  /* With markers, the slider gets its own full-width row so they can be tapped. */
+  .reader-bar:has(.reader-slider.marked) { flex-wrap: wrap; justify-content: space-between; row-gap: 0; }
+  .reader-slider.marked { order: -1; flex: 0 0 100%; }
+  .reader-slider.marked .reader-ticks { height: 32px; }
+  .reader:has(.reader-slider.marked) .reader-return { bottom: 124px; }
   .reader-bar.hidden { transform: translateY(100%); }
   .reader-hide-mobile { display: none !important; }
   /* 16px or more, or iPhones zoom the whole page when the box is tapped. */
